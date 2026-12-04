@@ -3,9 +3,8 @@
 ## [Unreleased]
 
 ### Changed (check-in)
-- The CHECK-IN button's thick frame cycles through a colour gradient
-  while nobody is checked in (stepped palette cycling, 8 steps per second,
-  no continuous animation).
+- While nobody is checked in, filled white arrows blink left and right of
+  CHECK-IN like the menu cursor in NES Tetris (frame and text stay gold).
 - The player panel shows the automatic check-out countdown
   (`session.auto_checkout_s`, default 5 min without a game; red in the last
   minute).

@@ -92,44 +92,61 @@ export component NesButton inherits Rectangle {
 }
 
 // A button that asks to be pressed (CHECK-IN while nobody is checked in):
-// its thick frame cycles through a colour gradient. Palette cycling in
-// steps like NES games do, ~8 redraws per second, instead of a continuous
-// 60 fps animation: the station's CPU is busy with the capture.
+// gold like the other buttons, with filled white arrows around the text
+// that blink all the time like the menu cursor in NES Tetris. Only the
+// arrows change, a few times per second (the CPU is busy with the capture).
 export component AttractButton inherits Rectangle {
     in property <string> text;
     in property <length> font-size: Nes.text;
     in property <bool> running: true;
     callback clicked();
 
-    property <[color]> cycle: [
-        #f8b800, #fca044, #f87858, #f83800, #f85898, #f878f8,
-        #b878f8, #6888fc, #3cbcfc, #00e8d8, #58d854, #b8f818,
-    ];
-    property <int> step: 0;
-    property <color> glow: root.cycle[root.step];
-
+    property <bool> arrows-on: true;
     Timer {
-        interval: 125ms;
+        interval: 160ms;
         running: root.running;
         triggered => {
-            root.step = Math.mod(root.step + 1, root.cycle.length);
+            root.arrows-on = !root.arrows-on;
         }
     }
 
     min-width: 64px;
     min-height: 64px;
-    background: touch.pressed ? root.glow : Nes.black;
-    border-width: 2 * Nes.frame;
-    border-color: root.glow;
+    background: touch.pressed ? Nes.gold : Nes.black;
+    border-width: Nes.frame;
+    border-color: Nes.gold;
 
-    Text {
-        width: root.width - 4 * Nes.frame - 8px;
-        text: root.text;
-        font-size: root.font-size;
-        color: touch.pressed ? Nes.black : Nes.gold;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
+    property <color> ink: touch.pressed ? Nes.black : Nes.gold;
+    HorizontalLayout {
+        alignment: center;
+        spacing: root.font-size / 3;
+        // Filled white triangles, pointing at the word.
+        Path {
+            width: root.font-size * 2 / 3;
+            height: root.font-size;
+            y: (parent.height - self.height) / 2;
+            viewbox-width: 2;
+            viewbox-height: 3;
+            commands: "M 0 0 L 2 1.5 L 0 3 Z";
+            fill: root.arrows-on ? (touch.pressed ? Nes.black : Nes.white) : transparent;
+        }
+
+        Text {
+            text: root.text;
+            font-size: root.font-size;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+
+        Path {
+            width: root.font-size * 2 / 3;
+            height: root.font-size;
+            y: (parent.height - self.height) / 2;
+            viewbox-width: 2;
+            viewbox-height: 3;
+            commands: "M 2 0 L 0 1.5 L 2 3 Z";
+            fill: root.arrows-on ? (touch.pressed ? Nes.black : Nes.white) : transparent;
+        }
     }
 
     touch := TouchArea {
