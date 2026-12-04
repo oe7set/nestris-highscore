@@ -248,6 +248,14 @@ fn apply(ui: &MainWindow, update: UiUpdate) {
             ui.set_live_trt(v.trt.into());
             ui.set_live_burn(v.burn.into());
             ui.set_live_drought(v.drought.into());
+            ui.set_live_drought_long(v.drought_long);
+            ui.set_live_max_drought(v.max_drought.into());
+            let clears: Vec<slint::SharedString> = v.clears.into_iter().map(Into::into).collect();
+            ui.set_live_clears(slint::ModelRc::new(slint::VecModel::from(clears)));
+            ui.set_live_pps(v.pps.into());
+            ui.set_live_pieces(v.pieces.into());
+            ui.set_live_time(v.time.into());
+            ui.set_live_level_up(v.level_up.into());
             ui.set_live_board(img(v.board));
             ui.set_live_next(img(v.next));
             ui.set_live_active(true);

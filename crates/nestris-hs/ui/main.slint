@@ -276,6 +276,16 @@ component LiveScreen inherits HorizontalLayout {
     in property <string> trt;
     in property <string> burn;
     in property <string> drought;
+    in property <bool> drought-long;
+    in property <string> max-drought;
+    in property <string> singles;
+    in property <string> doubles;
+    in property <string> triples;
+    in property <string> tetrises;
+    in property <string> pps;
+    in property <string> pieces;
+    in property <string> time;
+    in property <string> level-up;
     in property <image> board;
     in property <image> next;
     in property <string> best-today;
@@ -288,16 +298,99 @@ component LiveScreen inherits HorizontalLayout {
     spacing: 32px;
     alignment: center;
 
-    // 80x160 px board image shown 4x, pixel-exact.
-    NesPanel {
+    // Statistics by default: the board is on the TV already, a second one
+    // here is confusing while playing. A tap switches to the board and back
+    // (a new game starts with the statistics again).
+    property <bool> show-board: false;
+    // Not a layout: the TouchArea has to cover the whole panel.
+    Rectangle {
         width: 320px + 2 * 12px;
+        min-height: 640px + 2 * 12px;
+    NesPanel {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
         inner-padding: 12px;
-        Image {
+        title: root.show-board ? "" : "LIVE";
+        // 80x160 px board image shown 4x, pixel-exact.
+        if root.show-board: Image {
             width: 320px;
             height: 640px;
             source: root.board;
             image-rendering: pixelated;
         }
+        if !root.show-board: VerticalLayout {
+            height: 640px - 8px;
+            spacing: 0px;
+            padding-left: 8px;
+            padding-right: 8px;
+            Text {
+                text: "TETRIS-RATE";
+                color: Nes.blue;
+                font-size: Nes.small;
+            }
+
+            Text {
+                text: root.trt;
+                color: Nes.gold;
+                font-size: Nes.huge;
+                horizontal-alignment: right;
+            }
+
+            Rectangle {
+                height: 16px;
+            }
+
+            for item in [
+                { label: "TETRIS", value: root.tetrises, color: Nes.gold },
+                { label: "TRIPLE", value: root.triples, color: Nes.white },
+                { label: "DOUBLE", value: root.doubles, color: Nes.white },
+                { label: "SINGLE", value: root.singles, color: Nes.white },
+                { label: "BURN", value: root.burn, color: Nes.white },
+                { label: "DROUGHT", value: root.drought, color: root.drought-long ? Nes.red : Nes.white },
+                { label: "MAX DROUGHT", value: root.max-drought, color: Nes.white },
+                { label: "TEILE", value: root.pieces, color: Nes.white },
+                { label: "TEILE/S", value: root.pps, color: Nes.white },
+                { label: "LEVEL UP IN", value: root.level-up, color: Nes.white },
+                { label: "ZEIT", value: root.time, color: Nes.white },
+            ]: HorizontalLayout {
+                height: 40px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: item.label;
+                    color: Nes.blue;
+                    font-size: Nes.small;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: item.value;
+                    color: item.color;
+                    font-size: Nes.text;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+
+            Text {
+                text: "TIPPEN: SPIELFELD";
+                color: Nes.grey;
+                font-size: Nes.small;
+                horizontal-alignment: center;
+            }
+        }
+
+    }
+
+    TouchArea {
+        clicked => {
+            root.show-board = !root.show-board;
+        }
+    }
     }
 
     VerticalLayout {
@@ -360,7 +453,7 @@ component LiveScreen inherits HorizontalLayout {
             }
         }
 
-        NesPanel {
+        if root.show-board: NesPanel {
             title: "STATISTIK";
             for item in [
                 { label: "TETRIS-RATE", value: root.trt },
@@ -454,6 +547,13 @@ export component MainWindow inherits Window {
     in property <string> live-trt;
     in property <string> live-burn;
     in property <string> live-drought;
+    in property <bool> live-drought-long;
+    in property <string> live-max-drought;
+    in property <[string]> live-clears: ["0", "0", "0", "0"];
+    in property <string> live-pps;
+    in property <string> live-pieces;
+    in property <string> live-time;
+    in property <string> live-level-up;
     in property <image> live-board;
     in property <image> live-next;
 
@@ -822,6 +922,16 @@ export component MainWindow inherits Window {
             trt: root.live-trt;
             burn: root.live-burn;
             drought: root.live-drought;
+            drought-long: root.live-drought-long;
+            max-drought: root.live-max-drought;
+            singles: root.live-clears[0];
+            doubles: root.live-clears[1];
+            triples: root.live-clears[2];
+            tetrises: root.live-clears[3];
+            pps: root.live-pps;
+            pieces: root.live-pieces;
+            time: root.live-time;
+            level-up: root.live-level-up;
             board: root.live-board;
             next: root.live-next;
             best-today: root.today.length > 0 ? root.today[0].score : "------";

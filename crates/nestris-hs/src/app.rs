@@ -139,6 +139,8 @@ pub struct Core {
     replay: Option<Replay>,
     last_replay_push: Millis,
     admin: admin::Admin,
+    /// Clears and time of the running game (statistics view).
+    track: Option<view::GameTrack>,
     /// Card currently on the reader (from the `player` topic).
     card: Option<String>,
     /// A card nobody is known by (no name on it): the UI offers to register.
@@ -171,6 +173,7 @@ impl Core {
             replay: None,
             last_replay_push: 0,
             admin: admin::Admin::default(),
+            track: None,
             card: None,
             unknown_card: None,
             live: None,
@@ -280,7 +283,7 @@ impl Core {
             match self.live.as_ref().filter(|l| l.game_id.is_some() && l.game_state == "in_game") {
                 Some(l) => {
                     self.live_shown = true;
-                    self.sink.update(UiUpdate::Live(Some(Box::new(view::live(l)))));
+                    self.sink.update(UiUpdate::Live(Some(Box::new(view::live(l, self.track.as_ref(), now)))));
                 }
                 None if self.live_shown => {
                     self.live_shown = false;
@@ -313,6 +316,13 @@ impl Core {
     fn station(&mut self, now: Millis, msg: StationMsg) -> Result<()> {
         match msg {
             StationMsg::Live(l) => {
+                if let Some(id) = l.game_id.as_deref() {
+                    match self.track.as_mut().filter(|t| t.game_id == id) {
+                        Some(t) => t.lines(l.lines),
+                        // First sign of a game (live can come before game_start).
+                        None => self.track = Some(view::GameTrack::new(id, now, l.level, l.lines)),
+                    }
+                }
                 // Only frames that change what is shown wake the UI.
                 let visible = l.game_id.is_some() && l.game_state == "in_game";
                 if visible || self.live_shown {
@@ -334,6 +344,14 @@ impl Core {
                     self.sink.update(UiUpdate::Replay(None));
                 }
                 self.store.lock().game_start(&start, now)?;
+                // The station's start level wins over the first live reading.
+                match self.track.as_mut().filter(|t| t.game_id == start.game_id) {
+                    Some(t) => t.start_level = start.start_level.or(t.start_level),
+                    None => {
+                        self.track =
+                            Some(view::GameTrack::new(&start.game_id, now, start.start_level, Some(0)))
+                    }
+                }
                 self.feed(now, Input::GameStarted { game_id: start.game_id })?;
             }
             StationMsg::GameEnd(end, raw) => {

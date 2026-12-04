@@ -56,6 +56,18 @@ pub struct LiveView {
     pub trt: String,
     pub burn: String,
     pub drought: String,
+    /// Current drought is long (no I piece for 13+ pieces): shown in red.
+    pub drought_long: bool,
+    pub max_drought: String,
+    /// Clears so far: singles, doubles, triples, tetrises.
+    pub clears: [String; 4],
+    /// Pieces per second, "1.42".
+    pub pps: String,
+    pub pieces: String,
+    /// Game time "MM:SS".
+    pub time: String,
+    /// Lines until the next level (NES transition rule), "--" if unknown.
+    pub level_up: String,
     pub board: Rgba,
     pub next: Rgba,
 }
@@ -439,9 +451,62 @@ pub fn check_nickname(store: &Store, raw: &str) -> String {
 }
 
 /// Live view from the newest `live` message.
-pub fn live(l: &hs_core::payload::Live) -> LiveView {
+/// What the core tracks over a running game for the statistics view
+/// (the station's `live` messages only carry the current values).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameTrack {
+    pub game_id: String,
+    pub started: Millis,
+    pub start_level: Option<i64>,
+    last_lines: Option<i64>,
+    /// Singles, doubles, triples, tetrises.
+    pub clears: [u32; 4],
+}
+
+impl GameTrack {
+    pub fn new(game_id: &str, started: Millis, start_level: Option<i64>, lines: Option<i64>) -> Self {
+        Self { game_id: game_id.to_string(), started, start_level, last_lines: lines, clears: [0; 4] }
+    }
+
+    /// Count a clear from the change of `lines`. Jumps of more than 4 lines
+    /// (a lost message, a misread) are not counted; going down re-bases.
+    pub fn lines(&mut self, lines: Option<i64>) {
+        let Some(now) = lines else { return };
+        if let Some(before) = self.last_lines
+            && let d @ 1..=4 = now - before
+        {
+            self.clears[(d - 1) as usize] += 1;
+        }
+        self.last_lines = Some(now);
+    }
+}
+
+/// Lines until the next level. NES rule: the first transition comes at
+/// `min(start*10+10, max(100, start*10-50))` lines, then every 10 lines.
+pub fn lines_to_level_up(start_level: i64, lines: i64) -> i64 {
+    let first = (start_level * 10 + 10).min((start_level * 10 - 50).max(100));
+    if lines < first { first - lines } else { 10 - (lines - first) % 10 }
+}
+
+fn mm_ss(ms: Millis) -> String {
+    let s = ms.max(0) / 1000;
+    format!("{:02}:{:02}", s / 60, s % 60)
+}
+
+pub fn live(l: &hs_core::payload::Live, track: Option<&GameTrack>, now: Millis) -> LiveView {
     let level = l.level.unwrap_or(0);
+    let clears = track.map_or([0; 4], |t| t.clears);
     LiveView {
+        drought_long: l.drought >= 13,
+        max_drought: l.max_drought.to_string(),
+        clears: clears.map(|c| c.to_string()),
+        pps: l.pps.map_or_else(|| "-.--".into(), |p| format!("{p:.2}")),
+        pieces: l.pieces.to_string(),
+        time: track.map_or_else(|| "--:--".into(), |t| mm_ss(now - t.started)),
+        level_up: match (track.and_then(|t| t.start_level), l.lines) {
+            (Some(s), Some(n)) => lines_to_level_up(s, n).to_string(),
+            _ => "--".into(),
+        },
         score: fmt_score(l.score),
         lines: fmt_num(l.lines, 3),
         level: fmt_num(l.level, 2),
@@ -456,6 +521,22 @@ pub fn live(l: &hs_core::payload::Live) -> LiveView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn level_up_rule_and_clear_counting() {
+        assert_eq!(lines_to_level_up(18, 0), 130); // first transition at 130
+        assert_eq!(lines_to_level_up(18, 129), 1);
+        assert_eq!(lines_to_level_up(18, 130), 10);
+        assert_eq!(lines_to_level_up(19, 0), 140);
+        assert_eq!(lines_to_level_up(15, 0), 100);
+        assert_eq!(lines_to_level_up(5, 52), 8); // first at 60
+
+        let mut t = GameTrack::new("g", 0, Some(18), Some(0));
+        for n in [4, 4, 5, 8, 11, 30, 31] {
+            t.lines(Some(n));
+        }
+        assert_eq!(t.clears, [2, 0, 2, 1], "+4, +1, +3, +3, a 19-line jump is ignored, +1");
+    }
 
     #[test]
     fn formats() {
@@ -571,11 +652,18 @@ mod tests {
             r#"{"game_id":"g","game_state":"in_game","score":1200,"lines":4,"level":18,"next_piece":"T","tetris_rate":0.5}"#,
         )
         .unwrap();
-        let v = live(&l);
+        let v = live(&l, None, 0);
         assert_eq!(
             (v.score.as_str(), v.lines.as_str(), v.level.as_str(), v.trt.as_str()),
             ("001200", "004", "18", "50%")
         );
         assert_eq!(v.board.width, 80);
+        assert_eq!((v.time.as_str(), v.level_up.as_str(), v.pps.as_str()), ("--:--", "--", "-.--"));
+
+        let mut t = GameTrack::new("g", 0, Some(18), Some(0));
+        t.lines(Some(4));
+        let v = live(&l, Some(&t), 83_000);
+        assert_eq!((v.time.as_str(), v.level_up.as_str()), ("01:23", "126"));
+        assert_eq!(v.clears, ["0", "0", "0", "1"].map(String::from));
     }
 }

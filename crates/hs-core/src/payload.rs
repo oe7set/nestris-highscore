@@ -91,6 +91,9 @@ pub struct Live {
     pub drought: u32,
     #[serde(default)]
     pub max_drought: u32,
+    /// Pieces per second.
+    #[serde(default)]
+    pub pps: Option<f64>,
     #[serde(default)]
     pub pieces: i64,
     /// 20 rows (top first) of 10 cell ids: `0` empty, `1` white, `2`/`3` the

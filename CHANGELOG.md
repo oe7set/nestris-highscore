@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed (live view)
+- While a game runs the left panel shows live statistics instead of the
+  playfield: tetris rate, clear counts (tetris/triple/double/single, counted
+  from the line changes), burn, drought (red from 13), max drought, pieces,
+  pieces per second, lines to the next level, game time. A tap shows the
+  playfield, another tap the statistics again.
+
 ### Added (phase 6)
 - Hidden settings menu: 5 taps on the logo open a NES PIN pad (4-8 digits,
   set on first use, 3 wrong attempts lock it for 60 s; `nestris-hs

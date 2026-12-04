@@ -47,7 +47,7 @@ The logo (top left) is also the hidden entry to the PIN menu (5 taps in 2 s).
 | **Home/attract** | Rotating every `ui.rotate_s`: ALL-TIME TOP 32 (while an event runs: EVENT TOP 32 over all its days, swipe to scroll), HEUTE TOP 10 (always the calendar day), LETZTE SPIELE. Big **CHECK-IN** button. | start, idle |
 | **Check-in** | Player list (recently active first), A–Z filter bar, search; **NEUER SPIELER**. Card on reader also checks in. | CHECK-IN |
 | **New player** | NES keyboard (A–Z, 0–9, space . _ -), live rule check (2–15 chars, free?), **OK**. | NEUER SPIELER |
-| **Live** | Player name, SCORE, LINES, LEVEL, NEXT, mini board, TRT, BURN, DROUGHT. | `event/game_start` |
+| **Live** | Score, lines, level, next, player. Left panel shows **live statistics** by default (tetris rate, tetris/triple/double/single counts, burn, drought in red from 13, max drought, pieces, pieces/s, lines to next level, game time); a tap switches to the playfield and back (the board is already on the TV, two boards are confusing). Each game starts with the statistics. | `event/game_start` |
 | **Game over** | Result; rank in today's and all-time list; "NEUER HIGHSCORE! PLATZ n" blinking for a top-10 entry. | `event/game_end` with player |
 | **Who played?** | "WER HAT GESPIELT?" + countdown; player list, NEUER SPIELER, ÜBERSPRINGEN. | `event/game_end` without player |
 | **Player page** | PBs (score, lines, level), last games, replay buttons. | tap a name |
