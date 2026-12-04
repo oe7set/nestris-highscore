@@ -11,6 +11,40 @@ export struct PlayerItem {
     name: string,
 }
 
+// A-Z / # filter in two rows ("ALLE" = no filter).
+export component LetterFilter inherits VerticalLayout {
+    in property <string> filter;
+    callback picked(string);
+    spacing: 6px;
+    for letters in [
+        ["ALLE", "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"],
+        ["M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"],
+    ]: HorizontalLayout {
+        height: 52px;
+        spacing: 6px;
+        for l in letters: Rectangle {
+            property <string> key: l == "ALLE" ? "" : l;
+            horizontal-stretch: l == "ALLE" ? 2 : 1;
+            background: root.filter == key ? Nes.white : Nes.black;
+            border-width: 2px;
+            border-color: root.filter == key ? Nes.white : Nes.blue;
+            Text {
+                text: l;
+                color: root.filter == key ? Nes.black : Nes.white;
+                font-size: Nes.small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.picked(key);
+                }
+            }
+        }
+    }
+}
+
 // Player picker for check-in, "WER HAT GESPIELT?" and "DAS WAR ICH".
 // Shows one page of 12 players (3x4 big touch buttons); paging and the
 // A-Z filter reload the page from Rust.
@@ -42,8 +76,8 @@ export component PickerScreen inherits VerticalLayout {
         height: 48px;
         spacing: 24px;
         Text {
-            text: root.mode == "answer" ? "WER HAT GESPIELT?" : root.mode == "claim" ? "WER WAR DAS?" : "CHECK-IN: NAME WÄHLEN";
-            color: root.mode == "checkin" ? Nes.gold : Nes.red;
+            text: root.mode == "answer" ? "WER HAT GESPIELT?" : root.mode == "claim" ? "WER WAR DAS?" : root.mode == "assign" ? "SPIEL ZUORDNEN AN" : root.mode == "merge" ? "ZUSAMMENFÜHREN MIT" : "CHECK-IN: NAME WÄHLEN";
+            color: root.mode == "checkin" ? Nes.gold : root.mode == "assign" || root.mode == "merge" ? Nes.blue : Nes.red;
             font-size: Nes.big;
             vertical-alignment: center;
         }
@@ -66,32 +100,10 @@ export component PickerScreen inherits VerticalLayout {
         }
     }
 
-    // A-Z filter in two rows.
-    for letters in [
-        ["ALLE", "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"],
-        ["M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"],
-    ]: HorizontalLayout {
-        height: 52px;
-        spacing: 6px;
-        for l in letters: Rectangle {
-            property <string> key: l == "ALLE" ? "" : l;
-            horizontal-stretch: l == "ALLE" ? 2 : 1;
-            background: root.filter == key ? Nes.white : Nes.black;
-            border-width: 2px;
-            border-color: root.filter == key ? Nes.white : Nes.blue;
-            Text {
-                text: l;
-                color: root.filter == key ? Nes.black : Nes.white;
-                font-size: Nes.small;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-
-            TouchArea {
-                clicked => {
-                    root.load(key, 0);
-                }
-            }
+    LetterFilter {
+        filter: root.filter;
+        picked(k) => {
+            root.load(k, 0);
         }
     }
 
@@ -198,6 +210,8 @@ export component KeyboardScreen inherits VerticalLayout {
     // Message for the current entry ("" = can be created).
     in property <string> problem;
     in property <bool> card-hint;
+    // Overrides the default title (rename, event name).
+    in property <string> title;
     callback key(string);
     callback erase();
     callback ok();
@@ -212,7 +226,7 @@ export component KeyboardScreen inherits VerticalLayout {
         height: 48px;
         Text {
             horizontal-stretch: 1;
-            text: root.card-hint ? "NEUE KARTE: NAME EINGEBEN" : "NEUER SPIELER: NAME EINGEBEN";
+            text: root.title != "" ? root.title : root.card-hint ? "NEUE KARTE: NAME EINGEBEN" : "NEUER SPIELER: NAME EINGEBEN";
             color: Nes.gold;
             font-size: Nes.big;
             vertical-alignment: center;
@@ -303,6 +317,11 @@ export component KeyboardScreen inherits VerticalLayout {
             }
         }
     }
+
+    // Keeps the fixed-height rows from capping the window height.
+    Rectangle {
+        vertical-stretch: 1;
+    }
 }
 
 // Result card after a game that has a player.
@@ -315,7 +334,7 @@ export component GameOverScreen inherits Rectangle {
     in property <string> headline;
     in property <string> rank-today;
     in property <string> rank-all;
-    in property <string> today-title;
+    in property <string> main-title;
     callback close();
 
     // 2 Hz blinking headline: the only animation, and only while shown.
@@ -383,8 +402,8 @@ export component GameOverScreen inherits Rectangle {
         HorizontalLayout {
             spacing: 24px;
             for item in [
-                { label: "PLATZ " + root.today-title, value: root.rank-today },
-                { label: "PLATZ ALL-TIME", value: root.rank-all },
+                { label: "PLATZ HEUTE", value: root.rank-today },
+                { label: "PLATZ " + root.main-title, value: root.rank-all },
             ]: StatBox {
                 horizontal-stretch: 1;
                 label: item.label;

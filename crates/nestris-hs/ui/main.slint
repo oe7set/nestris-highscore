@@ -1,6 +1,6 @@
 // Main window of the highscore station (1366x768 touch panel).
 // Screens, highest priority first: picker / keyboard (check-in, "who
-// played?", claim), game-over card, live (game running), home (rotating
+// played?", claim, crew assign/merge/rename), settings menu (PIN), game-over card, live (game running), home (rotating
 // lists), with replay and player page above home. Settings: phase 6.
 // All data is pushed from Rust (src/ui.rs); the UI only displays and
 // reports touches.
@@ -9,8 +9,9 @@ import "../assets/fonts/PressStart2P-Regular.ttf";
 import { Nes } from "theme.slint";
 import { NesPanel, NesButton, Lamp, ScoreTable, ScoreRow, StatBox } from "components.slint";
 import { PlayerItem, PickerScreen, KeyboardScreen, GameOverScreen, PlayerScreen, ReplayScreen } from "screens.slint";
+import { AdminData, InfoLine, PinScreen, AdminScreen } from "admin.slint";
 
-export { ScoreRow, PlayerItem }
+export { ScoreRow, PlayerItem, AdminData, InfoLine }
 
 component StatusBar inherits Rectangle {
     in property <string> station-name;
@@ -40,9 +41,13 @@ component StatusBar inherits Rectangle {
                 vertical-alignment: center;
             }
 
+            // Every touch-down counts: quick taps must not be merged into
+            // a double click.
             TouchArea {
-                clicked => {
-                    root.logo-tapped();
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down {
+                        root.logo-tapped();
+                    }
                 }
             }
         }
@@ -92,7 +97,8 @@ component HomeScreen inherits HorizontalLayout {
     in property <[ScoreRow]> all-time;
     in property <[ScoreRow]> today;
     in property <[ScoreRow]> recent;
-    in property <string> today-title;
+    // "ALL-TIME" or the running event (the big list covers all its days).
+    in property <string> main-title;
     in property <int> games-today;
     in property <string> player;
     in property <int> rotate-s;
@@ -117,6 +123,7 @@ component HomeScreen inherits HorizontalLayout {
                 root.hold -= 1;
             } else {
                 root.page = Math.mod(root.page + 1, 3);
+                flick.viewport-y = 0;
             }
         }
     }
@@ -126,15 +133,25 @@ component HomeScreen inherits HorizontalLayout {
         spacing: 16px;
         NesPanel {
             vertical-stretch: 1;
-            title: root.page == 0 ? "ALL-TIME TOP 10" : root.page == 1 ? root.today-title + " TOP 10" : "LETZTE SPIELE";
+            title: root.page == 0 ? root.main-title + " TOP 32" : root.page == 1 ? "HEUTE TOP 10" : "LETZTE SPIELE";
             title-color: root.page == 0 ? Nes.gold : Nes.white;
-            ScoreTable {
-                rows: root.page == 0 ? root.all-time : root.page == 1 ? root.today : root.recent;
-                show-rank: root.page != 2;
-                show-when: root.page == 2;
-                row-clicked(r) => {
+            // Swipe to scroll (the big list has up to 32 entries).
+            flick := Flickable {
+                vertical-stretch: 1;
+                viewport-height: table.preferred-height;
+                table := ScoreTable {
+                    width: flick.width;
+                    rows: root.page == 0 ? root.all-time : root.page == 1 ? root.today : root.recent;
+                    show-rank: root.page != 2;
+                    show-when: root.page == 2;
+                    row-clicked(r) => {
+                        root.hold = 3;
+                        root.row-clicked(r);
+                    }
+                }
+                // Scrolling also holds the rotation.
+                flicked => {
                     root.hold = 3;
-                    root.row-clicked(r);
                 }
             }
         }
@@ -143,7 +160,7 @@ component HomeScreen inherits HorizontalLayout {
         HorizontalLayout {
             height: 48px;
             spacing: 16px;
-            for label[i] in ["ALL-TIME", root.today-title, "LETZTE"]: Rectangle {
+            for label[i] in [root.main-title, "HEUTE", "LETZTE"]: Rectangle {
                 horizontal-stretch: 1;
                 background: root.page == i ? Nes.white : Nes.black;
                 border-width: 2px;
@@ -160,6 +177,7 @@ component HomeScreen inherits HorizontalLayout {
                     clicked => {
                         root.page = i;
                         root.hold = 3;
+                        flick.viewport-y = 0;
                     }
                 }
             }
@@ -204,7 +222,7 @@ component HomeScreen inherits HorizontalLayout {
         }
         NesPanel {
             vertical-stretch: 1;
-            title: root.today-title;
+            title: "HEUTE";
             Text {
                 text: "SPIELE";
                 color: Nes.blue;
@@ -262,6 +280,7 @@ component LiveScreen inherits HorizontalLayout {
     in property <image> next;
     in property <string> best-today;
     in property <string> best-all;
+    in property <string> main-title;
     callback check-in();
 
     padding: 24px;
@@ -386,7 +405,7 @@ component LiveScreen inherits HorizontalLayout {
             }
 
             Text {
-                text: "ALL-TIME";
+                text: root.main-title;
                 color: Nes.blue;
                 font-size: Nes.small;
             }
@@ -417,7 +436,7 @@ export component MainWindow inherits Window {
     in property <[ScoreRow]> all-time;
     in property <[ScoreRow]> today;
     in property <[ScoreRow]> recent;
-    in property <string> today-title: "HEUTE";
+    in property <string> main-title: "ALL-TIME";
     in property <int> games-today;
     in property <string> player;
     in property <bool> capture-ok;
@@ -528,6 +547,16 @@ export component MainWindow inherits Window {
         root.idle = 0;
     }
 
+    // Keyboard for a crew text (mode "rename" with the player id, "event").
+    public function open-text(m: string, id: string, initial: string) {
+        root.mode = m;
+        root.mode-game-id = id;
+        root.typing = true;
+        root.entry = initial;
+        root.entry-error = "";
+        root.idle = 0;
+    }
+
     public function close-picker() {
         root.mode = "";
         root.typing = false;
@@ -557,6 +586,19 @@ export component MainWindow inherits Window {
             root.view = "";
         }
         root.view-idle = 0;
+    }
+
+    // The settings menu closes after 3 minutes without a touch.
+    Timer {
+        interval: 1s;
+        running: AdminData.screen != "" && root.mode == "";
+        triggered => {
+            AdminData.idle += 1;
+            if AdminData.idle >= 180 {
+                AdminData.screen = "";
+                AdminData.close();
+            }
+        }
     }
 
     // Back to the lists after 60 s without a touch (a running replay stays).
@@ -635,6 +677,7 @@ export component MainWindow inherits Window {
             entry: root.entry;
             problem: root.entry-error != "" ? root.entry-error : root.check-nickname(root.entry);
             card-hint: root.unknown-card && root.mode == "checkin";
+            title: root.mode == "rename" ? "NEUER NAME" : root.mode == "event" ? "EVENT-NAME EINGEBEN" : "";
             key(k) => {
                 root.idle = 0;
                 root.entry-error = "";
@@ -650,12 +693,40 @@ export component MainWindow inherits Window {
                 root.create(root.entry);
             }
             back => {
-                root.typing = false;
-                root.idle = 0;
+                if root.mode == "rename" || root.mode == "event" {
+                    root.close-picker();
+                } else {
+                    root.typing = false;
+                    root.idle = 0;
+                }
             }
         }
 
-        if root.mode == "" && root.game-over-active: GameOverScreen {
+        if root.mode == "" && AdminData.screen == "pin": PinScreen {
+            vertical-stretch: 1;
+            cancel => {
+                AdminData.screen = "";
+                AdminData.close();
+            }
+        }
+
+        if root.mode == "" && AdminData.screen == "menu": AdminScreen {
+            vertical-stretch: 1;
+            assign-game(id) => {
+                root.open-picker("assign", id);
+            }
+            rename-player(id, name) => {
+                root.open-text("rename", id, name);
+            }
+            merge-player(id) => {
+                root.open-picker("merge", id);
+            }
+            start-event => {
+                root.open-text("event", "", "");
+            }
+        }
+
+        if root.mode == "" && AdminData.screen == "" && root.game-over-active: GameOverScreen {
             vertical-stretch: 1;
             active: root.game-over-active;
             name: root.go-name;
@@ -665,13 +736,13 @@ export component MainWindow inherits Window {
             headline: root.go-headline;
             rank-today: root.go-rank-today;
             rank-all: root.go-rank-all;
-            today-title: root.today-title;
+            main-title: root.main-title;
             close => {
                 root.game-over-active = false;
             }
         }
 
-        if root.mode == "" && !root.game-over-active && !root.live-active && root.view == "replay": ReplayScreen {
+        if root.mode == "" && AdminData.screen == "" && !root.game-over-active && !root.live-active && root.view == "replay": ReplayScreen {
             vertical-stretch: 1;
             title: root.rp-title;
             board: root.rp-board;
@@ -700,7 +771,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.mode == "" && !root.game-over-active && !root.live-active && root.view == "player": PlayerScreen {
+        if root.mode == "" && AdminData.screen == "" && !root.game-over-active && !root.live-active && root.view == "player": PlayerScreen {
             vertical-stretch: 1;
             name: root.pp-name;
             games: root.pp-games;
@@ -717,12 +788,12 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.mode == "" && !root.game-over-active && !root.live-active && root.view == "": HomeScreen {
+        if root.mode == "" && AdminData.screen == "" && !root.game-over-active && !root.live-active && root.view == "": HomeScreen {
             vertical-stretch: 1;
             all-time: root.all-time;
             today: root.today;
             recent: root.recent;
-            today-title: root.today-title;
+            main-title: root.main-title;
             games-today: root.games-today;
             player: root.player;
             rotate-s: root.rotate-s;
@@ -742,7 +813,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.mode == "" && !root.game-over-active && root.live-active: LiveScreen {
+        if root.mode == "" && AdminData.screen == "" && !root.game-over-active && root.live-active: LiveScreen {
             vertical-stretch: 1;
             player: root.player;
             score: root.live-score;
@@ -755,6 +826,7 @@ export component MainWindow inherits Window {
             next: root.live-next;
             best-today: root.today.length > 0 ? root.today[0].score : "------";
             best-all: root.all-time.length > 0 ? root.all-time[0].score : "------";
+            main-title: root.main-title;
             check-in => {
                 root.open-picker("checkin", "");
             }

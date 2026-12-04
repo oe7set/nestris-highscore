@@ -51,7 +51,7 @@ Konfiguration: [packaging/config.example.toml](packaging/config.example.toml).
 | 3 | Slint-Grundgerüst: NES-Theme, Komponenten, Home mit Listen, Live-Ansicht | ✅ |
 | 4 | Check-in/out, neuer Spieler, Live-Screen, Game Over, „Wer hat gespielt?“ | ✅ |
 | 5 | Replay + Spielerseite | ✅ |
-| 6 | PIN-Menü | |
+| 6 | PIN-Menü (Spiele/Spieler bearbeiten und löschen, Highscore-Reset, Events) | ✅ |
 | 7 | nestris-ltm 0.8.0: Sync-Endpoints | |
 | 8 | Sync-Worker | |
 | 9 | Debian-Paket, systemd, mosquitto, Updates | |

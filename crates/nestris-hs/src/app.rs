@@ -21,6 +21,9 @@ use hs_core::payload::{Live, PlayerPresence, Status};
 use hs_core::session::{CheckInSource, Effect, Input, Session};
 use hs_core::{Millis, PlayerId};
 
+mod admin;
+pub use admin::{AdminCmd, PinCmd};
+
 use crate::clock::{local_day, now_ms};
 use crate::ingest::StationMsg;
 use crate::replay::Replay;
@@ -38,6 +41,14 @@ pub enum Purpose {
     /// "DAS WAR ICH" on an unclaimed game.
     Claim {
         game_id: String,
+    },
+    /// Crew (PIN menu): give a game to a player, replacing any player.
+    Assign {
+        game_id: String,
+    },
+    /// Crew: merge the player `from` into the picked one.
+    Merge {
+        from: PlayerId,
     },
 }
 
@@ -66,6 +77,8 @@ pub enum UiCmd {
     /// Jump to a position in per mille of the game (0..=1000).
     ReplaySeek(u16),
     ReplayClose,
+    Pin(PinCmd),
+    Admin(AdminCmd),
     /// "NEUER SPIELER" → OK. A blank card on the reader is linked to it.
     CreatePlayer {
         nickname: String,
@@ -125,6 +138,7 @@ pub struct Core {
     game_over: Option<String>,
     replay: Option<Replay>,
     last_replay_push: Millis,
+    admin: admin::Admin,
     /// Card currently on the reader (from the `player` topic).
     card: Option<String>,
     /// A card nobody is known by (no name on it): the UI offers to register.
@@ -156,6 +170,7 @@ impl Core {
             game_over: None,
             replay: None,
             last_replay_push: 0,
+            admin: admin::Admin::default(),
             card: None,
             unknown_card: None,
             live: None,
@@ -459,6 +474,8 @@ impl Core {
                 }
                 Ok(())
             }
+            UiCmd::Pin(c) => self.pin(now, c),
+            UiCmd::Admin(c) => self.admin_cmd(now, c),
             UiCmd::ReplayClose => {
                 self.replay = None;
                 Ok(())
@@ -522,6 +539,8 @@ impl Core {
             Purpose::CheckIn => UiCmd::CheckIn { player_id },
             Purpose::Answer { game_id } => UiCmd::AnswerPrompt { game_id, player_id },
             Purpose::Claim { game_id } => UiCmd::ClaimGame { game_id, player_id },
+            Purpose::Assign { game_id } => UiCmd::Admin(AdminCmd::AssignGame { game_id, player_id }),
+            Purpose::Merge { from } => UiCmd::Admin(AdminCmd::MergePlayers { from, into: player_id }),
         };
         self.ui(now, cmd)
     }
@@ -855,5 +874,79 @@ mod tests {
         c.handle(30, start("g2")).unwrap();
         assert!(drain(&rec).contains(&UiUpdate::Replay(None)));
         assert!(c.replay.is_none());
+    }
+
+    fn pin_views(rec: &Recorder) -> Vec<(&'static str, String)> {
+        drain(rec)
+            .into_iter()
+            .filter_map(|u| match u {
+                UiUpdate::Pin(p) => Some((p.stage, p.message)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pin_setup_lockout_and_crew_commands() {
+        let rec = Recorder::default();
+        let mut c = core_with(rec.clone());
+        let pin = |p: &str| AppMsg::Ui(UiCmd::Pin(PinCmd::Submit(p.into())));
+        let admin = |a: AdminCmd| AppMsg::Ui(UiCmd::Admin(a));
+
+        // Crew commands without unlocking are refused.
+        c.handle(0, admin(AdminCmd::ResetGames)).unwrap();
+        assert_eq!(pin_views(&rec), [("enter", "BITTE PIN EINGEBEN".to_string())]);
+
+        // First use: set a PIN (twice), which opens the menu.
+        c.handle(1, AppMsg::Ui(UiCmd::Pin(PinCmd::Open))).unwrap();
+        c.handle(2, pin("12")).unwrap();
+        c.handle(3, pin("2468")).unwrap();
+        c.handle(4, pin("2469")).unwrap();
+        c.handle(5, pin("2468")).unwrap();
+        c.handle(6, pin("2468")).unwrap();
+        let stages: Vec<_> = pin_views(&rec).into_iter().map(|p| p.0).collect();
+        assert_eq!(stages, ["new", "new", "repeat", "new", "repeat", "open"]);
+
+        // Crew: delete a game, the menu view and the lists refresh.
+        c.handle(10, start("g1")).unwrap();
+        c.handle(11, end("g1", 500)).unwrap();
+        drain(&rec);
+        c.handle(12, admin(AdminCmd::DeleteGame { game_id: "g1".into() })).unwrap();
+        assert!(drain(&rec).iter().any(|u| matches!(u, UiUpdate::Admin(a) if a.games.is_empty())));
+        c.handle(13, admin(AdminCmd::Close)).unwrap();
+
+        // Locked after 3 wrong PINs, even the right one is refused then.
+        c.handle(20, AppMsg::Ui(UiCmd::Pin(PinCmd::Open))).unwrap();
+        for t in 21..24 {
+            c.handle(t, pin("0000")).unwrap();
+            c.handle(t, AppMsg::Ui(UiCmd::Pin(PinCmd::Open))).unwrap();
+        }
+        c.handle(30, pin("2468")).unwrap();
+        let last = pin_views(&rec).pop().unwrap();
+        assert!(last.1.starts_with("GESPERRT"), "{last:?}");
+        c.handle(30 + 61_000, pin("2468")).unwrap();
+        assert_eq!(pin_views(&rec).pop().unwrap().0, "open");
+
+        // The session expires after 5 minutes without a crew command.
+        c.handle(30 + 61_000 + admin::SESSION_MS, admin(AdminCmd::EndEvent)).unwrap();
+        assert_eq!(pin_views(&rec).pop().unwrap().0, "enter");
+    }
+
+    #[test]
+    fn crew_deleting_the_checked_in_player_checks_out() {
+        let rec = Recorder::default();
+        let mut c = core_with(rec.clone());
+        let anna = c.store.lock().create_player("Anna", None, 0).unwrap().unwrap();
+        c.handle(0, AppMsg::Ui(UiCmd::CheckIn { player_id: anna.id.clone() })).unwrap();
+        c.admin = admin::Admin::default();
+        c.store.lock().set_setting(crate::pin::KEY, &crate::pin::hash("1111")).unwrap();
+        c.handle(1, AppMsg::Ui(UiCmd::Pin(PinCmd::Open))).unwrap();
+        c.handle(2, AppMsg::Ui(UiCmd::Pin(PinCmd::Submit("1111".into())))).unwrap();
+        c.handle(
+            3,
+            AppMsg::Ui(UiCmd::Admin(AdminCmd::DeletePlayer { player_id: anna.id, with_games: false })),
+        )
+        .unwrap();
+        assert!(c.session().checked_in().is_none());
     }
 }

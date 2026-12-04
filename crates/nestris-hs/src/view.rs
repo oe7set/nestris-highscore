@@ -38,9 +38,11 @@ pub struct Row {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Lists {
+    /// The big list: all time, or the running event (over all its days).
     pub all_time: Vec<Row>,
-    /// "HEUTE" or the active event's name.
-    pub today_title: String,
+    /// "ALL-TIME" or the running event's name.
+    pub main_title: String,
+    /// The local calendar day, always (also during an event).
     pub today: Vec<Row>,
     pub recent: Vec<Row>,
     pub games_today: usize,
@@ -113,6 +115,29 @@ pub struct ReplayView {
     pub speed: u32,
 }
 
+/// The PIN pad: what to enter and the last message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinView {
+    /// "enter", "new", "repeat" or "open" (= menu unlocked).
+    pub stage: &'static str,
+    pub message: String,
+}
+
+/// The settings menu (PIN protected).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminView {
+    pub games: Vec<Row>,
+    pub games_page: usize,
+    pub games_pages: usize,
+    pub players: PlayersView,
+    /// (label, value) lines for the SYSTEM tab.
+    pub info: Vec<(String, String)>,
+    pub event_active: bool,
+}
+
+/// Games per page in the settings menu.
+pub const ADMIN_GAMES: usize = 9;
+
 /// One page of the picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayersView {
@@ -152,6 +177,8 @@ pub struct PromptView {
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiUpdate {
     PlayerPage(PlayerPageView),
+    Pin(PinView),
+    Admin(Box<AdminView>),
     /// A replay frame, or `None` when the replay was closed by the core
     /// (a new game started, the file is missing).
     Replay(Option<Box<ReplayView>>),
@@ -201,6 +228,18 @@ pub fn fmt_num(v: Option<i64>, width: usize) -> String {
     v.map_or_else(|| "-".repeat(width), |n| format!("{:0width$}", n.max(0)))
 }
 
+/// Entries in the big list (scrollable on the home screen).
+pub const MAIN_LIMIT: usize = 32;
+
+/// Title and time window of the big list: the running event over all its
+/// days, else all time.
+pub fn main_window(store: &Store, now: Millis) -> Result<(String, Option<Millis>, Option<Millis>)> {
+    Ok(match store.active_event(now)? {
+        Some(ev) => (ev.name.to_uppercase(), Some(ev.starts_at), Some(ev.ends_at)),
+        None => ("ALL-TIME".to_string(), None, None),
+    })
+}
+
 /// Build all lists. `player` is the checked-in player (highlighted).
 pub fn lists(
     store: &Store,
@@ -210,17 +249,13 @@ pub fn lists(
 ) -> Result<Lists> {
     let names = store.nicknames()?;
     let (day_start, day_end) = local_day(now);
-    let (title, from, to) = match store.active_event(now)? {
-        Some(ev) => (ev.name.to_uppercase(), ev.starts_at, ev.ends_at),
-        None => ("HEUTE".to_string(), day_start, day_end),
-    };
+    let (title, from, to) = main_window(store, now)?;
 
-    let all = store.leaderboard_entries(None, None)?;
-    let today = store.leaderboard_entries(Some(from), Some(to))?;
-    let opts = Options::default();
+    let all = store.leaderboard_entries(from, to)?;
+    let today = store.leaderboard_entries(Some(day_start), Some(day_end))?;
 
-    let ranked_rows = |entries: &[Entry]| -> Vec<Row> {
-        leaderboard::rank(entries, &opts)
+    let ranked_rows = |entries: &[Entry], limit: usize| -> Vec<Row> {
+        leaderboard::rank(entries, &Options { limit, ..Options::default() })
             .into_iter()
             .map(|r| {
                 let e = r.entry;
@@ -253,9 +288,9 @@ pub fn lists(
 
     let games_today = store.count_games(day_start, day_end)?;
     Ok(Lists {
-        all_time: ranked_rows(&all),
-        today_title: title,
-        today: ranked_rows(&today),
+        all_time: ranked_rows(&all, MAIN_LIMIT),
+        main_title: title,
+        today: ranked_rows(&today, 10),
         recent,
         games_today,
     })
@@ -296,6 +331,21 @@ pub fn player_page(store: &Store, player_id: &str, now: Millis) -> Result<Option
     }))
 }
 
+/// Games page of the settings menu (out-of-range pages are clamped).
+pub fn admin_games(store: &Store, page: usize, now: Millis) -> Result<(Vec<Row>, usize, usize)> {
+    let total = store.games_page(0, 0)?.1;
+    let pages = total.div_ceil(ADMIN_GAMES).max(1);
+    let page = page.min(pages - 1);
+    let day_start = local_day(now).0;
+    let rows = store
+        .games_page(page * ADMIN_GAMES, ADMIN_GAMES)?
+        .0
+        .into_iter()
+        .map(|g| game_row(g, day_start, None, false))
+        .collect();
+    Ok((rows, page, pages))
+}
+
 /// Title line of a replay: name and local start time.
 pub fn replay_title(g: &Game) -> String {
     let name = g.nickname.as_deref().map_or_else(|| NO_NAME.into(), display_name);
@@ -308,14 +358,15 @@ pub fn game_over(store: &Store, game_id: &str, now: Millis) -> Result<Option<Gam
     let (Some(player_id), Some(nick)) = (g.player_id.as_deref(), g.nickname.as_deref()) else {
         return Ok(None);
     };
-    let opts = Options::default();
-    let rank_all = leaderboard::placement(&store.leaderboard_entries(None, None)?, game_id, &opts);
-    let (from, to) = match store.active_event(now)? {
-        Some(ev) => (ev.starts_at, ev.ends_at),
-        None => local_day(now),
-    };
-    let rank_today =
-        leaderboard::placement(&store.leaderboard_entries(Some(from), Some(to))?, game_id, &opts);
+    let (_, from, to) = main_window(store, now)?;
+    let main_opts = Options { limit: MAIN_LIMIT, ..Options::default() };
+    let rank_all = leaderboard::placement(&store.leaderboard_entries(from, to)?, game_id, &main_opts);
+    let (day_start, day_end) = local_day(now);
+    let rank_today = leaderboard::placement(
+        &store.leaderboard_entries(Some(day_start), Some(day_end))?,
+        game_id,
+        &Options::default(),
+    );
     let previous_best = store.player_best(player_id, game_id)?;
     let personal_best = g.valid && !g.cheated && g.score.is_some_and(|s| previous_best.is_none_or(|b| s > b));
 
@@ -431,7 +482,7 @@ mod tests {
         s.assign_game("g2", &anna.id, now).unwrap();
 
         let l = lists(&s, now, Some(&anna.id), |_| true).unwrap();
-        assert_eq!(l.today_title, "HEUTE");
+        assert_eq!(l.main_title, "ALL-TIME");
         assert_eq!(l.games_today, 3);
         // Best per player: Anna once (9000), then the unclaimed 7000.
         let names: Vec<_> = l.all_time.iter().map(|r| (r.rank.as_str(), r.name.as_str())).collect();
@@ -460,6 +511,32 @@ mod tests {
         assert_eq!(check_nickname(&s, "p01"), "NAME SCHON VERGEBEN");
         assert_eq!(check_nickname(&s, "N"), "MINDESTENS 2 ZEICHEN");
         assert_eq!(check_nickname(&s, "-ab"), "ERSTES ZEICHEN: A-Z ODER 0-9");
+    }
+
+    #[test]
+    fn event_replaces_all_time_but_not_today() {
+        let mut s = Store::open_in_memory().unwrap();
+        let now = crate::clock::now_ms();
+        let day = 86_400_000;
+        let mut add = |id: &str, score: i64, at: Millis| {
+            let iso = crate::clock::fmt_ts(at);
+            let raw =
+                format!(r#"{{"game_id":"{id}","started_at":"{iso}","ended_at":"{iso}","score":{score}}}"#);
+            s.game_end(&serde_json::from_str(&raw).unwrap(), &raw, now).unwrap();
+        };
+        add("old", 900, now - 10 * day); // before the event
+        add("ev", 500, now - 2 * day); // during the event, not today
+        add("today", 100, now - 1000);
+        let titles = |l: &Lists| l.all_time.iter().map(|r| r.score.clone()).collect::<Vec<_>>();
+
+        let l = lists(&s, now, None, |_| false).unwrap();
+        assert_eq!((l.main_title.as_str(), titles(&l).len()), ("ALL-TIME", 3));
+
+        s.add_event("Cup", now - 3 * day, now + day).unwrap();
+        let l = lists(&s, now, None, |_| false).unwrap();
+        assert_eq!(l.main_title, "CUP");
+        assert_eq!(titles(&l), ["000500", "000100"], "event over several days");
+        assert_eq!(l.today.len(), 1, "HEUTE stays the calendar day");
     }
 
     #[test]

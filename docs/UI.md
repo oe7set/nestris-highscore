@@ -44,7 +44,7 @@ The logo (top left) is also the hidden entry to the PIN menu (5 taps in 2 s).
 
 | Screen | Content | Reached by |
 |---|---|---|
-| **Home/attract** | Rotating every `ui.rotate_s`: ALL-TIME TOP 10, HEUTE / EVENT TOP 10, LETZTE SPIELE. Big **CHECK-IN** button. | start, idle |
+| **Home/attract** | Rotating every `ui.rotate_s`: ALL-TIME TOP 32 (while an event runs: EVENT TOP 32 over all its days, swipe to scroll), HEUTE TOP 10 (always the calendar day), LETZTE SPIELE. Big **CHECK-IN** button. | start, idle |
 | **Check-in** | Player list (recently active first), A–Z filter bar, search; **NEUER SPIELER**. Card on reader also checks in. | CHECK-IN |
 | **New player** | NES keyboard (A–Z, 0–9, space . _ -), live rule check (2–15 chars, free?), **OK**. | NEUER SPIELER |
 | **Live** | Player name, SCORE, LINES, LEVEL, NEXT, mini board, TRT, BURN, DROUGHT. | `event/game_start` |
@@ -53,8 +53,8 @@ The logo (top left) is also the hidden entry to the PIN menu (5 taps in 2 s).
 | **Player page** | PBs (score, lines, level), last games, replay buttons. | tap a name |
 | **Last games** | Chronological; unclaimed entries show `------` and **DAS WAR ICH** while claimable. | Home rotation / tab |
 | **Replay** | Board, SCORE/LINES/LEVEL/NEXT, play/pause, 1×/2×/4×/8×, scrubber. | replay button |
-| **PIN pad** | NES number pad, lock message after 3 failures. | 5 taps on logo |
-| **Settings** | Games, players, events, timeouts, host sync, capture status, display, export, PIN, info. | correct PIN |
+| **PIN pad** | NES number pad (4-8 digits), lock after 3 failures for 60 s. First use sets the PIN (entered twice). Forgotten: `nestris-hs pin-reset`. | 5 taps on logo within 2 s |
+| **Settings** | SPIELE: all games paged, assign/change player, remove player, delete. SPIELER: rename, merge into another, delete (games stay without name, or deleted with them). SYSTEM: info, start/end event, change PIN, HIGHSCORE RESET (delete all games). Destructive buttons need a second tap within 4 s. Closes after 3 min without a touch; the core locks it after 5 min without a crew command. Host sync, timeouts, display, export: later phases. | correct PIN |
 
 ## Flows
 

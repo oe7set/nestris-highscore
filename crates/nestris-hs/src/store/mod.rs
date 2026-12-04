@@ -527,7 +527,6 @@ impl Store {
 
     // ------------------------------------------------------------ events
 
-    #[allow(dead_code)] // PIN menu (phase 6)
     pub fn add_event(&mut self, name: &str, starts_at: Millis, ends_at: Millis) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO events (name, starts_at, ends_at) VALUES (?1, ?2, ?3)",
@@ -590,7 +589,6 @@ impl Store {
 
     // ------------------------------------------------------------ settings
 
-    #[allow(dead_code)] // PIN menu (phase 6)
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -598,7 +596,162 @@ impl Store {
             .optional()?)
     }
 
-    #[allow(dead_code)] // PIN menu (phase 6)
+    pub fn delete_setting(&mut self, key: &str) -> Result<bool> {
+        Ok(self.conn.execute("DELETE FROM settings WHERE key = ?1", [key])? > 0)
+    }
+
+    // ---- crew functions (PIN menu). Deletes are soft (`deleted_at`) and mark
+    // the row for the host sync, which forwards them (docs/SYNC.md).
+
+    /// A page of finished games, newest first, and the total count.
+    pub fn games_page(&self, offset: usize, limit: usize) -> Result<(Vec<Game>, usize)> {
+        let mut st = self.conn.prepare_cached(&format!(
+            "SELECT {GAME_COLS} FROM games g LEFT JOIN players p ON p.id = g.player_id
+             WHERE g.status = 'finished' AND g.deleted_at IS NULL
+             ORDER BY g.ended_at DESC LIMIT ?1 OFFSET ?2"
+        ))?;
+        let rows = st.query_map(params![limit as i64, offset as i64], game_from_row)?;
+        let games = rows.collect::<rusqlite::Result<_>>()?;
+        let total: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM games WHERE status = 'finished' AND deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok((games, total as usize))
+    }
+
+    /// Size of the database file (pages in use).
+    pub fn size_bytes(&self) -> Result<u64> {
+        let pages: i64 = self.conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+        let size: i64 = self.conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+        Ok((pages * size) as u64)
+    }
+
+    pub fn count_players(&self) -> Result<usize> {
+        let n: i64 =
+            self.conn.query_row("SELECT COUNT(*) FROM players WHERE deleted_at IS NULL", [], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
+    pub fn delete_game(&mut self, game_id: &str, now: Millis) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE games SET deleted_at = ?2, sync_state = 'dirty' WHERE game_id = ?1 AND deleted_at IS NULL",
+            params![game_id, now],
+        )? > 0)
+    }
+
+    /// Highscore reset: every finished game is deleted. Returns the count.
+    pub fn delete_all_games(&mut self, now: Millis) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE games SET deleted_at = ?1, sync_state = 'dirty'
+             WHERE status = 'finished' AND deleted_at IS NULL",
+            [now],
+        )?)
+    }
+
+    /// Remove the player from a game. It stays in the lists as `------`
+    /// and cannot be claimed by players any more (only by the crew).
+    pub fn unassign_game(&mut self, game_id: &str, now: Millis) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE games SET player_id = NULL, claim_state = 'unclaimed', claim_deadline = ?2,
+                 sync_state = CASE sync_state WHEN 'synced' THEN 'dirty' ELSE sync_state END
+             WHERE game_id = ?1 AND deleted_at IS NULL",
+            params![game_id, now],
+        )? > 0)
+    }
+
+    /// Delete a player. Their games are deleted too, or kept without name.
+    pub fn delete_player(&mut self, player_id: &str, with_games: bool, now: Millis) -> Result<bool> {
+        let tx = self.conn.transaction()?;
+        if with_games {
+            tx.execute(
+                "UPDATE games SET deleted_at = ?2, sync_state = 'dirty' WHERE player_id = ?1 AND deleted_at IS NULL",
+                params![player_id, now],
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE games SET player_id = NULL, claim_state = 'unclaimed', claim_deadline = ?2,
+                     sync_state = CASE sync_state WHEN 'synced' THEN 'dirty' ELSE sync_state END
+                 WHERE player_id = ?1 AND deleted_at IS NULL",
+                params![player_id, now],
+            )?;
+        }
+        let n = tx.execute(
+            "UPDATE players SET deleted_at = ?2, updated_at = ?2, card_uid = NULL,
+                 sync_state = CASE sync_state WHEN 'synced' THEN 'dirty' ELSE sync_state END
+             WHERE id = ?1 AND deleted_at IS NULL",
+            params![player_id, now],
+        )?;
+        tx.commit()?;
+        Ok(n > 0)
+    }
+
+    pub fn rename_player(
+        &mut self,
+        player_id: &str,
+        raw_nickname: &str,
+        now: Millis,
+    ) -> Result<std::result::Result<String, CreatePlayerError>> {
+        let nick = match nickname::validate(raw_nickname) {
+            Ok(n) => n,
+            Err(e) => return Ok(Err(CreatePlayerError::Invalid(e))),
+        };
+        // Changing only the case of the own name is allowed.
+        if self.player_by_nickname(&nick)?.is_some_and(|p| p.id != player_id) {
+            return Ok(Err(CreatePlayerError::Taken));
+        }
+        self.conn.execute(
+            "UPDATE players SET nickname = ?2, updated_at = ?3,
+                 sync_state = CASE sync_state WHEN 'synced' THEN 'dirty' ELSE sync_state END
+             WHERE id = ?1 AND deleted_at IS NULL",
+            params![player_id, nick, now],
+        )?;
+        Ok(Ok(nick))
+    }
+
+    /// Merge `from` into `into`: games move over, `from` is deleted. The
+    /// card moves too when `into` has none.
+    pub fn merge_players(&mut self, from: &str, into: &str, now: Millis) -> Result<bool> {
+        if from == into || self.player(into)?.is_none() {
+            return Ok(false);
+        }
+        let card = self.player(from)?.and_then(|p| p.card_uid);
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "UPDATE games SET player_id = ?2,
+                 sync_state = CASE sync_state WHEN 'synced' THEN 'dirty' ELSE sync_state END
+             WHERE player_id = ?1 AND deleted_at IS NULL",
+            params![from, into],
+        )?;
+        let n = tx.execute(
+            "UPDATE players SET deleted_at = ?2, updated_at = ?2, card_uid = NULL,
+                 sync_state = CASE sync_state WHEN 'synced' THEN 'dirty' ELSE sync_state END
+             WHERE id = ?1 AND deleted_at IS NULL",
+            params![from, now],
+        )?;
+        if let Some(card) = card {
+            tx.execute(
+                "UPDATE players SET card_uid = ?2, updated_at = ?3 WHERE id = ?1 AND card_uid IS NULL",
+                params![into, card, now],
+            )?;
+        }
+        tx.commit()?;
+        Ok(n > 0)
+    }
+
+    /// Start an event now (ends after `hours` unless ended earlier).
+    pub fn start_event(&mut self, name: &str, now: Millis, hours: i64) -> Result<i64> {
+        self.add_event(name, now, now + hours * hs_core::HOUR)
+    }
+
+    /// End the running event(s) now.
+    pub fn end_event(&mut self, now: Millis) -> Result<bool> {
+        Ok(self
+            .conn
+            .execute("UPDATE events SET ends_at = ?1 WHERE starts_at < ?1 AND ends_at > ?1", [now])?
+            > 0)
+    }
+
     pub fn set_setting(&mut self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -688,6 +841,67 @@ mod tests {
         assert_eq!(ids, ["g2", "g1"]);
         let sum = s.player_summary(&a.id).unwrap();
         assert_eq!((sum.games, sum.best_score), (2, Some(300)));
+    }
+
+    fn finished(s: &mut Store, id: &str, score: i64, player: Option<&str>) {
+        let (end, raw) = end_json(id, score, "2026-12-04T18:10:00Z");
+        s.game_end(&end, &raw, 0).unwrap();
+        if let Some(p) = player {
+            s.assign_game(id, p, 0).unwrap();
+        }
+    }
+
+    #[test]
+    fn crew_deletes_and_reset() {
+        let mut s = store();
+        let a = s.create_player("Anna", Some("C1"), 1).unwrap().unwrap();
+        let b = s.create_player("Bert", None, 1).unwrap().unwrap();
+        finished(&mut s, "g1", 100, Some(&a.id));
+        finished(&mut s, "g2", 200, Some(&a.id));
+        finished(&mut s, "g3", 300, Some(&b.id));
+        finished(&mut s, "g4", 400, None);
+        assert_eq!(s.games_page(0, 10).unwrap().1, 4);
+
+        assert!(s.delete_game("g4", 5).unwrap());
+        assert!(!s.delete_game("g4", 6).unwrap(), "already deleted");
+        assert_eq!(s.games_page(0, 2).unwrap().1, 3);
+        assert_eq!(s.leaderboard_entries(None, None).unwrap().len(), 3);
+
+        // Rename: taken name refused, case change of the own name fine.
+        assert_eq!(s.rename_player(&a.id, "BERT", 7).unwrap(), Err(CreatePlayerError::Taken));
+        assert_eq!(s.rename_player(&a.id, "ANNA", 7).unwrap(), Ok("ANNA".into()));
+
+        // Merge Anna into Bert: games and card move, the name is free again.
+        assert!(s.merge_players(&a.id, &b.id, 8).unwrap());
+        assert_eq!(s.player_games(&b.id, 10).unwrap().len(), 3);
+        assert_eq!(s.player_by_card("C1").unwrap().unwrap().id, b.id);
+        assert!(s.create_player("Anna", None, 9).unwrap().is_ok());
+
+        // Delete Bert, keep games (without name, not claimable).
+        assert!(s.delete_player(&b.id, false, 10).unwrap());
+        let g = s.game("g3").unwrap().unwrap();
+        assert_eq!((g.player_id, g.claim_state), (None, Some(ClaimState::Unclaimed)));
+        assert!(!hs_core::claim::can_self_claim(ClaimState::Unclaimed, g.claim_deadline, 11));
+        assert_eq!(s.count_players().unwrap(), 1);
+
+        // Highscore reset.
+        assert_eq!(s.delete_all_games(12).unwrap(), 3);
+        assert_eq!(s.games_page(0, 10).unwrap().1, 0);
+        assert!(s.leaderboard_entries(None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn delete_player_with_games_and_events() {
+        let mut s = store();
+        let a = s.create_player("Anna", None, 1).unwrap().unwrap();
+        finished(&mut s, "g1", 100, Some(&a.id));
+        assert!(s.delete_player(&a.id, true, 5).unwrap());
+        assert_eq!(s.games_page(0, 10).unwrap().1, 0);
+
+        s.start_event("Finale", 100, 3).unwrap();
+        assert_eq!(s.active_event(200).unwrap().unwrap().name, "Finale");
+        assert!(s.end_event(300).unwrap());
+        assert_eq!(s.active_event(301).unwrap(), None);
     }
 
     #[test]

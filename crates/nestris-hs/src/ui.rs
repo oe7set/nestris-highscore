@@ -9,7 +9,7 @@ use std::sync::mpsc::Sender;
 use anyhow::{Result, anyhow};
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
-use crate::app::{AppMsg, Purpose, UiCmd};
+use crate::app::{AdminCmd, AppMsg, PinCmd, Purpose, UiCmd};
 use crate::board::Rgba;
 use crate::config::UiCfg;
 use crate::store::Shared;
@@ -46,6 +46,8 @@ fn purpose(ui: &MainWindow) -> Option<Purpose> {
         "checkin" => Some(Purpose::CheckIn),
         "answer" => Some(Purpose::Answer { game_id }),
         "claim" => Some(Purpose::Claim { game_id }),
+        "assign" => Some(Purpose::Assign { game_id }),
+        "merge" => Some(Purpose::Merge { from: game_id }),
         _ => None,
     }
 }
@@ -103,12 +105,21 @@ pub fn create(cfg: &UiCfg, station_name: &str, store: Shared, tx: Sender<AppMsg>
         }
     });
     let (s, w) = (send.clone(), ui.as_weak());
-    ui.on_create(move |nick| {
-        if let Some(purpose) = w.upgrade().as_ref().and_then(purpose) {
-            s(UiCmd::CreatePlayer { nickname: nick.to_string(), purpose });
+    ui.on_create(move |text| {
+        let Some(ui) = w.upgrade() else { return };
+        let id = ui.get_mode_game_id().to_string();
+        match ui.get_mode().as_str() {
+            // Crew texts from the settings menu.
+            "rename" => s(UiCmd::Admin(AdminCmd::RenamePlayer { player_id: id, nickname: text.to_string() })),
+            "event" => s(UiCmd::Admin(AdminCmd::StartEvent { name: text.to_string() })),
+            _ => {
+                if let Some(purpose) = purpose(&ui) {
+                    s(UiCmd::CreatePlayer { nickname: text.to_string(), purpose });
+                }
+            }
         }
     });
-    let (s, w) = (send, ui.as_weak());
+    let (s, w) = (send.clone(), ui.as_weak());
     ui.on_skip_prompt(move || {
         if let Some(ui) = w.upgrade() {
             s(UiCmd::SkipPrompt { game_id: ui.get_mode_game_id().to_string() });
@@ -116,14 +127,65 @@ pub fn create(cfg: &UiCfg, station_name: &str, store: Shared, tx: Sender<AppMsg>
     });
     // Runs on the UI thread on every key: one indexed lookup, the lock is
     // only held by the core for short DB writes.
-    ui.on_check_nickname(move |entry| view::check_nickname(&store.lock(), &entry).into());
+    let w = ui.as_weak();
+    ui.on_check_nickname(move |entry| {
+        let Some(ui) = w.upgrade() else { return "".into() };
+        match ui.get_mode().as_str() {
+            "event" if entry.trim().chars().count() < 2 => "MINDESTENS 2 ZEICHEN".into(),
+            "event" => "".into(),
+            "rename" => {
+                let store = store.lock();
+                let own = ui.get_mode_game_id();
+                // Keeping the own name (or changing its case) is fine.
+                match store.player_by_nickname(&hs_core::nickname::normalize(&entry)) {
+                    Ok(Some(p)) if p.id == own.as_str() => "".into(),
+                    _ => view::check_nickname(&store, &entry).into(),
+                }
+            }
+            _ => view::check_nickname(&store.lock(), &entry).into(),
+        }
+    });
     ui.on_type_key(|entry, key| type_key(&entry, &key).into());
     ui.on_erase_key(|entry| {
         let mut e = entry.to_string();
         e.pop();
         e.into()
     });
-    ui.on_logo_tapped(|| tracing::debug!("logo tapped"));
+    // Hidden entry: 5 taps on the logo within 2 s open the PIN pad.
+    let gesture = std::cell::RefCell::new(hs_core::pin::TapGesture::default());
+    let s = send.clone();
+    ui.on_logo_tapped(move || {
+        if gesture.borrow_mut().tap(crate::clock::now_ms()) {
+            s(UiCmd::Pin(PinCmd::Open));
+        }
+    });
+
+    let admin = ui.global::<AdminData>();
+    let s = send.clone();
+    admin.on_submit_pin(move |p| s(UiCmd::Pin(PinCmd::Submit(p.to_string()))));
+    let s = send.clone();
+    admin.on_change_pin(move || s(UiCmd::Pin(PinCmd::Change)));
+    let s = send.clone();
+    admin.on_load(move |g, f, p| {
+        s(UiCmd::Admin(AdminCmd::Load {
+            games_page: g.max(0) as usize,
+            players_filter: f.to_string(),
+            players_page: p.max(0) as usize,
+        }))
+    });
+    let s = send.clone();
+    admin.on_unassign_game(move |id| s(UiCmd::Admin(AdminCmd::UnassignGame { game_id: id.to_string() })));
+    let s = send.clone();
+    admin.on_delete_game(move |id| s(UiCmd::Admin(AdminCmd::DeleteGame { game_id: id.to_string() })));
+    let s = send.clone();
+    admin.on_delete_player(move |id, with_games| {
+        s(UiCmd::Admin(AdminCmd::DeletePlayer { player_id: id.to_string(), with_games }))
+    });
+    let s = send.clone();
+    admin.on_reset_games(move || s(UiCmd::Admin(AdminCmd::ResetGames)));
+    let s = send.clone();
+    admin.on_end_event(move || s(UiCmd::Admin(AdminCmd::EndEvent)));
+    admin.on_close(move || send(UiCmd::Admin(AdminCmd::Close)));
     Ok(ui)
 }
 
@@ -175,7 +237,7 @@ fn apply(ui: &MainWindow, update: UiUpdate) {
             ui.set_all_time(rows(l.all_time));
             ui.set_today(rows(l.today));
             ui.set_recent(rows(l.recent));
-            ui.set_today_title(l.today_title.into());
+            ui.set_main_title(l.main_title.into());
             ui.set_games_today(l.games_today as i32);
         }
         UiUpdate::Live(Some(v)) => {
@@ -232,6 +294,49 @@ fn apply(ui: &MainWindow, update: UiUpdate) {
             if ui.get_view() == "replay" {
                 ui.set_view(if ui.get_replay_from_player() { "player" } else { "" }.into());
             }
+        }
+        UiUpdate::Pin(p) => {
+            let admin = ui.global::<AdminData>();
+            admin.set_pin_entry("".into());
+            admin.set_idle(0);
+            if p.stage == "open" {
+                admin.set_screen("menu".into());
+                admin.set_armed("".into());
+            } else {
+                admin.set_screen("pin".into());
+                admin.set_pin_stage(p.stage.into());
+                admin.set_pin_message(p.message.into());
+            }
+        }
+        UiUpdate::Admin(a) => {
+            let a = *a;
+            let admin = ui.global::<AdminData>();
+            // Keep the selection only while it is still listed.
+            let sel_game = admin.get_selected_game();
+            if !a.games.iter().any(|r| r.game_id == sel_game.as_str()) {
+                admin.set_selected_game("".into());
+            }
+            let sel_player = admin.get_selected_player();
+            match a.players.rows.iter().find(|r| r.id == sel_player.as_str()) {
+                Some(r) => admin.set_selected_player_name(r.name.clone().into()),
+                None => admin.set_selected_player("".into()),
+            }
+            admin.set_games(rows(a.games));
+            admin.set_games_page(a.games_page as i32);
+            admin.set_games_pages(a.games_pages as i32);
+            let items: Vec<PlayerItem> = a
+                .players
+                .rows
+                .into_iter()
+                .map(|r| PlayerItem { id: r.id.into(), name: r.name.into() })
+                .collect();
+            admin.set_players(ModelRc::new(VecModel::from(items)));
+            admin.set_players_page(a.players.page as i32);
+            admin.set_players_pages(a.players.pages as i32);
+            let info: Vec<InfoLine> =
+                a.info.into_iter().map(|(l, v)| InfoLine { label: l.into(), value: v.into() }).collect();
+            admin.set_info(ModelRc::new(VecModel::from(info)));
+            admin.set_event_active(a.event_active);
         }
         UiUpdate::Players(p) => {
             let items: Vec<PlayerItem> =

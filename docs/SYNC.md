@@ -35,6 +35,15 @@ Answers are mapped by `hs-core::sync::classify`: 2xx done; network error,
 401/403 pause the queue ("TOKEN UNGÜLTIG"); other 4xx mark the job failed
 for the crew (PIN menu shows it, "erneut versuchen" button).
 
+## Deletes and crew edits (phase 6)
+
+Deleting games or players in the PIN menu is a soft delete (`deleted_at`)
+and marks the row `dirty`; the highscore reset deletes every game the same
+way. The sync worker must forward these as deletions (a `deleted` flag on
+the game PUT, a player tombstone), not skip them, so the host's lists match.
+Crew reassignments (`assign`, `unassign`, merge, rename) mark rows `dirty`
+too and are pushed like any other change.
+
 ## Worker loop
 
 1. Every `host.ping_interval_s`: ping. Status bar: ○ no host configured,

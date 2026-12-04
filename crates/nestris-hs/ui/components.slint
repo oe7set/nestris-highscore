@@ -116,6 +116,8 @@ export component ScoreTable inherits VerticalLayout {
     in property <bool> show-rank: true;
     in property <bool> show-when: false;
     in property <bool> show-replay: false;
+    // Highlight the row of this game (settings menu).
+    in property <string> selected-id;
     in property <string> empty-text: "NOCH KEINE SPIELE";
     callback row-clicked(ScoreRow);
 
@@ -184,7 +186,7 @@ export component ScoreTable inherits VerticalLayout {
 
     for row[i] in root.rows: Rectangle {
         height: 44px;
-        background: row.own ? Nes.own-row : transparent;
+        background: root.selected-id != "" && row.game-id == root.selected-id ? Nes.selected : row.own ? Nes.own-row : transparent;
         property <color> fg: row.unclaimed ? Nes.grey : row.own ? Nes.green : (root.show-rank && row.rank == "01") ? Nes.gold : Nes.white;
         HorizontalLayout {
             spacing: 24px;

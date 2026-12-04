@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added (phase 6)
+- Hidden settings menu: 5 taps on the logo open a NES PIN pad (4-8 digits,
+  set on first use, 3 wrong attempts lock it for 60 s; `nestris-hs
+  pin-reset` removes a forgotten PIN). PIN stored salted and hashed.
+- SPIELE: all games paged; assign or change the player (also replacing an
+  assigned one), remove the player, delete a game.
+- SPIELER: rename, merge into another player (games and card move),
+  delete (games stay without name, or are deleted with the player).
+- SYSTEM: info (version, counts, event, capture, DB size), start/end an
+  event, change the PIN, highscore reset (delete all games).
+- Destructive buttons need a second tap ("SICHER? NOCHMAL"). Deletes are
+  soft and marked for the host sync. Every crew change is logged.
+
+### Changed
+- Lists: the big list shows the top 32 and scrolls by swiping. While an
+  event runs it covers the event (over all its days) instead of all time;
+  HEUTE always stays the calendar day and keeps its own tab.
+- The logo counts every touch-down (quick taps were merged into double
+  clicks).
+
 ### Added (phase 5)
 - NGF board replay (`replay.rs`, `ReplayScreen`): board, SCORE/LINES/
   LEVEL/NEXT from the recorded frames, PLAY/PAUSE, 1x/2x/4x/8x, scrubber

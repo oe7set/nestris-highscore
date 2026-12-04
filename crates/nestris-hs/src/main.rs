@@ -15,6 +15,7 @@ mod board;
 mod clock;
 mod config;
 mod ingest;
+mod pin;
 mod replay;
 mod sim;
 mod store;
@@ -68,6 +69,8 @@ enum Cmd {
         #[arg(long)]
         card: Option<String>,
     },
+    /// Forgotten PIN: remove it; the next 5 taps on the logo ask for a new one.
+    PinReset,
 }
 
 fn main() -> Result<()> {
@@ -92,6 +95,16 @@ fn main() -> Result<()> {
         }
         Cmd::Sim { games, seconds, card } => sim::run(&cfg, &sim::SimOpts { games, seconds, card }),
         Cmd::Run => run(cfg, cli.headless),
+        Cmd::PinReset => {
+            let mut store =
+                store::Store::open(&cfg.state_dir().join("hs.db")).context("opening the database")?;
+            if store.delete_setting(pin::KEY)? {
+                println!("PIN removed. Tap the logo 5 times to set a new one.");
+            } else {
+                println!("No PIN was set.");
+            }
+            Ok(())
+        }
     }
 }
 

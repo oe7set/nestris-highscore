@@ -1,0 +1,550 @@
+// Hidden settings menu: PIN pad and the crew screens (SPIELE, SPIELER,
+// SYSTEM). Opened with 5 quick taps on the logo. All data lives in the
+// `AdminData` global, filled from Rust (src/ui.rs); every change is
+// decided and checked by the core (src/app/admin.rs).
+
+import { Nes } from "theme.slint";
+import { NesPanel, NesButton, ScoreTable, ScoreRow } from "components.slint";
+import { PlayerItem, LetterFilter } from "screens.slint";
+
+export struct InfoLine {
+    label: string,
+    value: string,
+}
+
+export global AdminData {
+    // "" closed, "pin" PIN pad, "menu" settings.
+    in-out property <string> screen;
+    // PIN pad: "enter", "new" or "repeat"; message from the core.
+    in-out property <string> pin-stage: "enter";
+    in-out property <string> pin-message;
+    in-out property <string> pin-entry;
+
+    in-out property <int> tab;
+    in-out property <[ScoreRow]> games;
+    in-out property <int> games-page;
+    in-out property <int> games-pages: 1;
+    in-out property <string> selected-game;
+    in-out property <[PlayerItem]> players;
+    in-out property <int> players-page;
+    in-out property <int> players-pages: 1;
+    in-out property <string> players-filter;
+    in-out property <string> selected-player;
+    in-out property <string> selected-player-name;
+    in-out property <[InfoLine]> info;
+    in-out property <bool> event-active;
+    // Key of the destructive button waiting for its second tap.
+    in-out property <string> armed;
+    // Seconds without a touch; the menu closes after 3 minutes.
+    in-out property <int> idle;
+
+    callback submit-pin(string);
+    callback load(int /* games page */, string /* players filter */, int /* players page */);
+    callback unassign-game(string);
+    callback delete-game(string);
+    callback delete-player(string, bool /* with games */);
+    callback reset-games();
+    callback end-event();
+    callback change-pin();
+    callback close();
+
+    public function reload() {
+        self.load(self.games-page, self.players-filter, self.players-page);
+    }
+}
+
+// Destructive action: the first tap arms it ("SICHER?"), the second runs it.
+component ConfirmButton inherits Rectangle {
+    in property <string> key;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <length> font-size: Nes.small;
+    callback confirmed();
+    property <bool> is-armed: AdminData.armed == root.key;
+
+    min-height: 64px;
+    background: touch.pressed && root.enabled ? Nes.red : Nes.black;
+    border-width: Nes.frame;
+    border-color: root.enabled ? Nes.red : Nes.grey;
+    Text {
+        text: root.is-armed ? "SICHER? NOCHMAL" : root.label;
+        color: !root.enabled ? Nes.grey : touch.pressed ? Nes.black : root.is-armed ? Nes.gold : Nes.red;
+        font-size: root.font-size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            AdminData.idle = 0;
+            if root.is-armed {
+                AdminData.armed = "";
+                root.confirmed();
+            } else {
+                AdminData.armed = root.key;
+            }
+        }
+    }
+}
+
+// Page arrows with "n/m".
+component Pager inherits HorizontalLayout {
+    in property <int> page;
+    in property <int> pages: 1;
+    callback go(int);
+    height: 64px;
+    spacing: 12px;
+    NesButton {
+        width: 96px;
+        text: "<";
+        font-size: Nes.big;
+        enabled: root.page > 0;
+        clicked => {
+            root.go(root.page - 1);
+        }
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: (root.page + 1) + "/" + root.pages;
+        color: Nes.white;
+        font-size: Nes.small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    NesButton {
+        width: 96px;
+        text: ">";
+        font-size: Nes.big;
+        enabled: root.page + 1 < root.pages;
+        clicked => {
+            root.go(root.page + 1);
+        }
+    }
+}
+
+// NES number pad for the PIN.
+export component PinScreen inherits HorizontalLayout {
+    callback cancel();
+    alignment: center;
+    padding: 24px;
+
+    // The spacer keeps the fixed-size pad from capping the window height.
+    VerticalLayout {
+    NesPanel {
+        width: 560px;
+        title: AdminData.pin-stage == "new" ? "NEUE PIN" : AdminData.pin-stage == "repeat" ? "PIN WIEDERHOLEN" : "EINSTELLUNGEN";
+        title-color: Nes.gold;
+        inner-padding: 24px;
+
+        Text {
+            height: 32px;
+            text: AdminData.pin-message;
+            color: AdminData.pin-message == "PIN EINGEBEN" || AdminData.pin-message == "PIN WIEDERHOLEN" || AdminData.pin-message == "NEUE PIN FESTLEGEN" ? Nes.white : Nes.red;
+            font-size: Nes.small;
+            horizontal-alignment: center;
+        }
+
+        // One star per digit, never the digits themselves.
+        Rectangle {
+            height: 64px;
+            border-width: 2px;
+            border-color: Nes.blue;
+            Text {
+                text: AdminData.pin-entry == "" ? "-" : root.stars(AdminData.pin-entry);
+                color: Nes.white;
+                font-size: Nes.big;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        for row in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["<", "0", "OK"]]: HorizontalLayout {
+            height: 80px;
+            spacing: 12px;
+            for k in row: NesButton {
+                horizontal-stretch: 1;
+                text: k;
+                font-size: Nes.big;
+                accent: k == "OK" ? Nes.green : k == "<" ? Nes.red : Nes.white;
+                clicked => {
+                    if k == "OK" {
+                        AdminData.submit-pin(AdminData.pin-entry);
+                        AdminData.pin-entry = "";
+                    } else if k == "<" {
+                        AdminData.pin-entry = "";
+                    } else if AdminData.pin-entry.character-count < 8 {
+                        AdminData.pin-entry += k;
+                    }
+                }
+            }
+        }
+
+        NesButton {
+            height: 64px;
+            text: "ABBRECHEN";
+            font-size: Nes.small;
+            accent: Nes.grey;
+            clicked => {
+                root.cancel();
+            }
+        }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+    }
+    }
+
+    // "****" for the entered digits.
+    pure function stars(s: string) -> string {
+        s.character-count == 1 ? "*" : s.character-count == 2 ? "**" : s.character-count == 3 ? "***" : s.character-count == 4 ? "****" : s.character-count == 5 ? "*****" : s.character-count == 6 ? "******" : s.character-count == 7 ? "*******" : "********"
+    }
+}
+
+// The settings menu.
+export component AdminScreen inherits VerticalLayout {
+    // Opening the picker / keyboard is done by the main window.
+    callback assign-game(string /* game id */);
+    callback rename-player(string /* player id */, string /* name */);
+    callback merge-player(string /* player id */);
+    callback start-event();
+
+    padding: 24px;
+    padding-top: 16px;
+    spacing: 16px;
+
+    // Clears the "SICHER?" state when the second tap does not come.
+    Timer {
+        interval: 4s;
+        running: AdminData.armed != "";
+        triggered => {
+            AdminData.armed = "";
+        }
+    }
+
+    HorizontalLayout {
+        height: 56px;
+        spacing: 12px;
+        for t[i] in ["SPIELE", "SPIELER", "SYSTEM"]: Rectangle {
+            width: 220px;
+            background: AdminData.tab == i ? Nes.gold : Nes.black;
+            border-width: Nes.frame;
+            border-color: Nes.gold;
+            Text {
+                text: t;
+                color: AdminData.tab == i ? Nes.black : Nes.gold;
+                font-size: Nes.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                clicked => {
+                    AdminData.idle = 0;
+                    AdminData.armed = "";
+                    AdminData.tab = i;
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        NesButton {
+            width: 260px;
+            text: "SCHLIESSEN";
+            font-size: Nes.small;
+            clicked => {
+                AdminData.screen = "";
+                AdminData.close();
+            }
+        }
+    }
+
+    // ---- SPIELE
+    if AdminData.tab == 0: HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 24px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 12px;
+            NesPanel {
+                vertical-stretch: 1;
+                title: "ALLE SPIELE";
+                inner-padding: 12px;
+                ScoreTable {
+                    rows: AdminData.games;
+                    show-rank: false;
+                    show-when: true;
+                    selected-id: AdminData.selected-game;
+                    row-clicked(r) => {
+                        AdminData.idle = 0;
+                        AdminData.armed = "";
+                        AdminData.selected-game = r.game-id;
+                    }
+                }
+            }
+
+            Pager {
+                page: AdminData.games-page;
+                pages: AdminData.games-pages;
+                go(p) => {
+                    AdminData.idle = 0;
+                    AdminData.load(p, AdminData.players-filter, AdminData.players-page);
+                }
+            }
+        }
+
+        VerticalLayout {
+            width: 320px;
+            spacing: 16px;
+            Text {
+                text: AdminData.selected-game == "" ? "SPIEL ANTIPPEN" : "AUSGEWÄHLT";
+                color: Nes.blue;
+                font-size: Nes.small;
+            }
+
+            NesButton {
+                height: 72px;
+                text: "SPIELER\nZUORDNEN";
+                font-size: Nes.small;
+                enabled: AdminData.selected-game != "";
+                clicked => {
+                    AdminData.idle = 0;
+                    root.assign-game(AdminData.selected-game);
+                }
+            }
+
+            NesButton {
+                height: 72px;
+                text: "ZUORDNUNG\nENTFERNEN";
+                font-size: Nes.small;
+                enabled: AdminData.selected-game != "";
+                clicked => {
+                    AdminData.idle = 0;
+                    AdminData.unassign-game(AdminData.selected-game);
+                }
+            }
+
+            ConfirmButton {
+                height: 72px;
+                key: "game";
+                label: "SPIEL LÖSCHEN";
+                enabled: AdminData.selected-game != "";
+                confirmed => {
+                    AdminData.delete-game(AdminData.selected-game);
+                    AdminData.selected-game = "";
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+    }
+
+    // ---- SPIELER
+    if AdminData.tab == 1: HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 24px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 12px;
+            LetterFilter {
+                filter: AdminData.players-filter;
+                picked(k) => {
+                    AdminData.idle = 0;
+                    AdminData.load(AdminData.games-page, k, 0);
+                }
+            }
+
+            grid := Rectangle {
+                vertical-stretch: 1;
+                property <length> gap: 10px;
+                property <length> cell-w: (self.width - 2 * self.gap) / 3;
+                property <length> cell-h: (self.height - 3 * self.gap) / 4;
+                for p[i] in AdminData.players: Rectangle {
+                    x: Math.mod(i, 3) * (grid.cell-w + grid.gap);
+                    y: Math.floor(i / 3) * (grid.cell-h + grid.gap);
+                    width: grid.cell-w;
+                    height: grid.cell-h;
+                    property <bool> sel: AdminData.selected-player == p.id;
+                    background: sel ? Nes.white : Nes.black;
+                    border-width: Nes.frame;
+                    border-color: Nes.white;
+                    Text {
+                        text: p.name;
+                        color: sel ? Nes.black : Nes.white;
+                        font-size: Nes.small;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            AdminData.idle = 0;
+                            AdminData.armed = "";
+                            AdminData.selected-player = p.id;
+                            AdminData.selected-player-name = p.name;
+                        }
+                    }
+                }
+            }
+
+            Pager {
+                page: AdminData.players-page;
+                pages: AdminData.players-pages;
+                go(p) => {
+                    AdminData.idle = 0;
+                    AdminData.load(AdminData.games-page, AdminData.players-filter, p);
+                }
+            }
+        }
+
+        VerticalLayout {
+            width: 320px;
+            spacing: 16px;
+            Text {
+                text: AdminData.selected-player == "" ? "SPIELER ANTIPPEN" : AdminData.selected-player-name;
+                color: AdminData.selected-player == "" ? Nes.blue : Nes.green;
+                font-size: Nes.small;
+                overflow: elide;
+            }
+
+            NesButton {
+                height: 72px;
+                text: "UMBENENNEN";
+                font-size: Nes.small;
+                enabled: AdminData.selected-player != "";
+                clicked => {
+                    AdminData.idle = 0;
+                    root.rename-player(AdminData.selected-player, AdminData.selected-player-name);
+                }
+            }
+
+            NesButton {
+                height: 72px;
+                text: "ZUSAMMEN-\nFÜHREN MIT";
+                font-size: Nes.small;
+                enabled: AdminData.selected-player != "";
+                clicked => {
+                    AdminData.idle = 0;
+                    root.merge-player(AdminData.selected-player);
+                }
+            }
+
+            ConfirmButton {
+                height: 72px;
+                key: "player";
+                label: "LÖSCHEN\n(SPIELE BLEIBEN)";
+                enabled: AdminData.selected-player != "";
+                confirmed => {
+                    AdminData.delete-player(AdminData.selected-player, false);
+                    AdminData.selected-player = "";
+                }
+            }
+
+            ConfirmButton {
+                height: 72px;
+                key: "player+games";
+                label: "LÖSCHEN\nMIT SPIELEN";
+                enabled: AdminData.selected-player != "";
+                confirmed => {
+                    AdminData.delete-player(AdminData.selected-player, true);
+                    AdminData.selected-player = "";
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+    }
+
+    // ---- SYSTEM
+    if AdminData.tab == 2: HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 24px;
+        NesPanel {
+            horizontal-stretch: 1;
+            title: "INFO";
+            for line in AdminData.info: HorizontalLayout {
+                height: 44px;
+                Text {
+                    width: 260px;
+                    text: line.label;
+                    color: Nes.blue;
+                    font-size: Nes.small;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: line.value;
+                    color: Nes.white;
+                    font-size: Nes.small;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+
+            Text {
+                text: "PIN VERGESSEN: nestris-hs pin-reset";
+                color: Nes.grey;
+                font-size: Nes.small;
+            }
+        }
+
+        VerticalLayout {
+            width: 380px;
+            spacing: 16px;
+            if !AdminData.event-active: NesButton {
+                height: 72px;
+                text: "EVENT STARTEN";
+                font-size: Nes.small;
+                accent: Nes.gold;
+                clicked => {
+                    AdminData.idle = 0;
+                    root.start-event();
+                }
+            }
+            if AdminData.event-active: NesButton {
+                height: 72px;
+                text: "EVENT BEENDEN";
+                font-size: Nes.small;
+                accent: Nes.gold;
+                clicked => {
+                    AdminData.idle = 0;
+                    AdminData.end-event();
+                }
+            }
+            NesButton {
+                height: 72px;
+                text: "PIN ÄNDERN";
+                font-size: Nes.small;
+                clicked => {
+                    AdminData.idle = 0;
+                    AdminData.change-pin();
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+
+            ConfirmButton {
+                height: 96px;
+                key: "reset";
+                label: "HIGHSCORE RESET\nALLE SPIELE LÖSCHEN";
+                confirmed => {
+                    AdminData.reset-games();
+                }
+            }
+        }
+    }
+}

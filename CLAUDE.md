@@ -42,7 +42,8 @@ cargo run -p nestris-hs -- --set host.url=http://127.0.0.1:7990
   machine -> effects), `sim.rs` (fake station), `view.rs` (view models, `UiSink`), `board.rs`
   (NES block rendering), `ui.rs` + `ui/*.slint` (Slint, X11/winit;
   `screens.slint`: picker, keyboard, game over, player page, replay),
-  `replay.rs` (NGF playback on the core thread). Later:
+  `replay.rs` (NGF playback on the core thread), `app/admin.rs` + `pin.rs` +
+  `ui/admin.slint` (PIN menu, crew functions; `AdminData` global). Later:
   sync worker.
   Plain threads, no async runtime. End-to-end recipes: `docs/DEVELOPMENT.md`.
 - `crates/hs-probe`: phase-0 hardware probe (Slint on KMS + touch, 10 Hz
