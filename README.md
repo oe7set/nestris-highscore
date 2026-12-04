@@ -54,7 +54,7 @@ Konfiguration: [packaging/config.example.toml](packaging/config.example.toml).
 | 6 | PIN-Menü (Spiele/Spieler bearbeiten und löschen, Highscore-Reset, Events) | ✅ |
 | 7 | nestris-ltm 0.8.0: Sync-Endpoints | |
 | 8 | Sync-Worker | |
-| 9 | Debian-Paket, systemd, mosquitto, Updates | |
+| 9 | Debian-Paket, systemd, mosquitto, Updates | Kiosk-Einrichtung ✅ (`docs/KIOSK.de.md`), .deb und Updates offen |
 | 10 | Anleitungen Installation und Bedienung | |
 
 ## Lizenz

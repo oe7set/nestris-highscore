@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added (station kiosk, part of phase 9)
+- `packaging/station/setup-station.sh`: sets up the touch PC as a kiosk.
+  Autologin into a session without desktop (window manager + nestris-hs,
+  restarted if it exits), no pointer, screen never blanks, Retroverse
+  Plymouth splash and logo until the app is up, GRUB hidden with
+  `reboot=pci` and no recordfail menu, unneeded services and automatic apt
+  runs disabled, optional capture rate (`--fps 50` for PAL). Guide:
+  `docs/KIOSK.de.md`.
+
+### Changed
+- Station template captures at 50 fps (PAL); 60 fps overloaded the PC
+  (engine 19 ms per frame against 16.7 ms, 15-22 % dropped, ~114 ms frame
+  age). At 50 fps: no drops, frame age p95 ~20 ms.
+
 ### Added (diagnosis)
 - Settings menu tab DIAGNOSE, refreshed every 2 s: PC load (CPU, CPU
   pressure, load, RAM, temperature, nestris-hs itself), capture (card fps,

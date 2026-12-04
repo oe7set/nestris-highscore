@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Retroverse
+Description=Retroverse logo on black while the highscore station boots
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/retroverse
+ScriptFile=/usr/share/plymouth/themes/retroverse/retroverse.script

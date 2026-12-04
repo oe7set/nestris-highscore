@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=NESTris Highscore (Kiosk)
+Comment=Highscore station without desktop
+Exec=/usr/local/bin/nestris-hs-session
+Type=Application

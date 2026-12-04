@@ -2,3 +2,4 @@
 # Shell scripts, systemd units and Debian maintainer files must keep LF.
 *.sh text eol=lf
 packaging/** text eol=lf
+packaging/station/plymouth-retroverse/*.png binary

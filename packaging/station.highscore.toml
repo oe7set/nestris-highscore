@@ -21,6 +21,8 @@ width = 720
 height = 576
 scale_width = 720
 scale_height = 576
+# PAL NES = 50 Hz. 60 overloads the station PC (engine budget 16.7 ms/frame).
+fps = 50.0
 
 [rfid]
 # true if an ESP32 card reader is attached (check-in by card)

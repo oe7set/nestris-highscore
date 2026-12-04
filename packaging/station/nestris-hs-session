@@ -1,0 +1,16 @@
+#!/bin/sh
+# Kiosk X session for the highscore station (LightDM autologin).
+# No desktop: only a window manager (for full screen) and nestris-hs.
+# The screen never blanks; the Retroverse logo shows until the app is up;
+# the app starts again if it ever exits. Logs: journalctl -t nestris-hs
+xset s off s noblank -dpms
+xsetroot -solid black
+if command -v feh >/dev/null; then
+    feh --no-fehbg --bg-max --image-bg black /usr/share/nestris-hs/logo.png
+fi
+xfwm4 --compositor=off &
+sleep 1  # the window manager must be up before the window asks for full screen
+while :; do
+    systemd-cat -t nestris-hs /opt/nestris-hs/nestris-hs --config /etc/nestris-hs/config.toml
+    sleep 2
+done
