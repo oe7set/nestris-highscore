@@ -91,6 +91,9 @@ pub struct StatusView {
 pub struct SessionView {
     /// Nickname of the checked-in player.
     pub player: Option<String>,
+    /// Seconds until the automatic check-out (`None` while a game runs);
+    /// the UI counts down by itself.
+    pub checkout_in_s: Option<i64>,
 }
 
 /// One player in the picker.

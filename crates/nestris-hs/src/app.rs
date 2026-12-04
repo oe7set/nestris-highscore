@@ -132,6 +132,8 @@ pub struct Core {
     live_interval_ms: Millis,
     last_live_push: Millis,
     live_shown: bool,
+    /// Check-in and idle start last sent to the UI (re-sent when either changes).
+    session_key: Option<(String, Option<Millis>)>,
     /// Machine readings and delay windows for the diagnosis tab.
     sampler: crate::sysinfo::Sampler,
     lag: admin::LagWindow,
@@ -172,6 +174,7 @@ impl Core {
             live_interval_ms: 1000 / Millis::from(live_hz.max(1)),
             last_live_push: 0,
             live_shown: false,
+            session_key: None,
             sampler: crate::sysinfo::Sampler::default(),
             lag: admin::LagWindow::default(),
             last_diag: 0,
@@ -234,13 +237,20 @@ impl Core {
 
     /// Send everything that changed to the UI.
     pub fn publish(&mut self, now: Millis) -> Result<()> {
-        if self.dirty.session {
+        // A game start/end moves the idle start: the countdown changes too.
+        let key = self.session.checked_in().map(|c| (c.player_id.clone(), c.idle_since));
+        if self.dirty.session || key != self.session_key {
             self.dirty.session = false;
-            let player = match self.session.checked_in() {
-                Some(c) => self.store.lock().player(&c.player_id)?.map(|p| view::display_name(&p.nickname)),
-                None => None,
+            self.session_key = key;
+            let (player, checkout_in_s) = match self.session.checked_in() {
+                Some(c) => (
+                    self.store.lock().player(&c.player_id)?.map(|p| view::display_name(&p.nickname)),
+                    c.idle_since
+                        .map(|since| ((since + self.session.cfg.auto_checkout_ms - now) / 1000).max(0)),
+                ),
+                None => (None, None),
             };
-            self.sink.update(UiUpdate::Session(SessionView { player }));
+            self.sink.update(UiUpdate::Session(SessionView { player, checkout_in_s }));
         }
         if self.dirty.lists {
             self.dirty.lists = false;

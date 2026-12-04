@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed (check-in)
+- The CHECK-IN button's thick frame cycles through a colour gradient
+  while nobody is checked in (stepped palette cycling, 8 steps per second,
+  no continuous animation).
+- The player panel shows the automatic check-out countdown
+  (`session.auto_checkout_s`, default 5 min without a game; red in the last
+  minute).
+- Long names fit: picker buttons switch to the small font above 11
+  characters, the player panel scales the name with its length; button
+  texts never overflow (cut with "…").
+
 ### Added (station kiosk, part of phase 9)
 - `packaging/station/setup-station.sh`: sets up the touch PC as a kiosk.
   Autologin into a session without desktop (window manager + nestris-hs,

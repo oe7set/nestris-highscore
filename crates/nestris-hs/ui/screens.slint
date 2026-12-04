@@ -122,6 +122,8 @@ export component PickerScreen inherits VerticalLayout {
                 width: grid.cell-w;
                 height: grid.cell-h;
                 text: p.name;
+                // 15 characters at 24 px do not fit a third of the screen.
+                font-size: p.name.character-count > 11 ? Nes.small : Nes.text;
                 accent: Nes.white;
                 clicked => {
                     root.pick(p.id);

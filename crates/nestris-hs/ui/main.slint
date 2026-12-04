@@ -7,7 +7,7 @@
 
 import "../assets/fonts/PressStart2P-Regular.ttf";
 import { Nes } from "theme.slint";
-import { NesPanel, NesButton, Lamp, ScoreTable, ScoreRow, StatBox } from "components.slint";
+import { NesPanel, NesButton, AttractButton, Lamp, ScoreTable, ScoreRow, StatBox } from "components.slint";
 import { PlayerItem, PickerScreen, KeyboardScreen, GameOverScreen, PlayerScreen, ReplayScreen } from "screens.slint";
 import { AdminData, InfoLine, DiagLine, PinScreen, AdminScreen } from "admin.slint";
 
@@ -94,6 +94,7 @@ component StatusBar inherits Rectangle {
 }
 
 component HomeScreen inherits HorizontalLayout {
+    in property <int> checkout-s: -1;
     in property <[ScoreRow]> all-time;
     in property <[ScoreRow]> today;
     in property <[ScoreRow]> recent;
@@ -187,11 +188,11 @@ component HomeScreen inherits HorizontalLayout {
     VerticalLayout {
         width: 380px;
         spacing: 32px;
-        if root.player == "": NesButton {
+        if root.player == "": AttractButton {
             height: 200px;
             text: "CHECK-IN";
             font-size: Nes.big;
-            accent: Nes.gold;
+            running: root.active;
             clicked => {
                 root.check-in();
             }
@@ -202,13 +203,21 @@ component HomeScreen inherits HorizontalLayout {
             Text {
                 text: root.player;
                 color: Nes.green;
-                font-size: Nes.big;
+                // Up to 15 characters must fit the 380 px panel.
+                font-size: root.player.character-count <= 10 ? Nes.big : root.player.character-count <= 13 ? Nes.text : Nes.small;
                 horizontal-alignment: center;
+                vertical-alignment: center;
+                height: 40px;
                 overflow: elide;
             }
 
-            Rectangle {
-                height: 16px;
+            Text {
+                height: 24px;
+                text: root.checkout-s < 0 ? "" : "AUTO-CHECKOUT " + Math.floor(root.checkout-s / 60) + ":" + (Math.mod(root.checkout-s, 60) < 10 ? "0" : "") + Math.mod(root.checkout-s, 60);
+                color: root.checkout-s >= 0 && root.checkout-s < 60 ? Nes.red : Nes.grey;
+                font-size: Nes.small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
 
             NesButton {
@@ -443,10 +452,9 @@ component LiveScreen inherits HorizontalLayout {
                 overflow: elide;
             }
             // Late check-in: the running game becomes the player's.
-            if root.player == "": NesButton {
+            if root.player == "": AttractButton {
                 height: 64px;
                 text: "CHECK-IN";
-                accent: Nes.gold;
                 clicked => {
                     root.check-in();
                 }
@@ -532,6 +540,16 @@ export component MainWindow inherits Window {
     in property <string> main-title: "ALL-TIME";
     in property <int> games-today;
     in property <string> player;
+    // Seconds until the automatic check-out (-1 = none); set by the core on
+    // every change, counted down here.
+    in-out property <int> checkout-s: -1;
+    Timer {
+        interval: 1s;
+        running: root.checkout-s > 0;
+        triggered => {
+            root.checkout-s -= 1;
+        }
+    }
     in property <bool> capture-ok;
     in property <string> capture-text: "CAPTURE";
     in property <bool> broker-up;
@@ -896,6 +914,7 @@ export component MainWindow inherits Window {
             main-title: root.main-title;
             games-today: root.games-today;
             player: root.player;
+            checkout-s: root.checkout-s;
             rotate-s: root.rotate-s;
             active: true;
             check-in => {

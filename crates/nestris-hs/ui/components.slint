@@ -73,15 +73,66 @@ export component NesButton inherits Rectangle {
     border-color: root.enabled ? root.accent : Nes.grey;
 
     Text {
+        // Never wider than the button (long names are cut with "…").
+        width: root.width - 2 * Nes.frame - 8px;
         text: root.text;
         font-size: root.font-size;
         color: !root.enabled ? Nes.grey : touch.pressed ? Nes.black : root.accent;
         horizontal-alignment: center;
         vertical-alignment: center;
+        overflow: elide;
     }
 
     touch := TouchArea {
         enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A button that asks to be pressed (CHECK-IN while nobody is checked in):
+// its thick frame cycles through a colour gradient. Palette cycling in
+// steps like NES games do, ~8 redraws per second, instead of a continuous
+// 60 fps animation: the station's CPU is busy with the capture.
+export component AttractButton inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: Nes.text;
+    in property <bool> running: true;
+    callback clicked();
+
+    property <[color]> cycle: [
+        #f8b800, #fca044, #f87858, #f83800, #f85898, #f878f8,
+        #b878f8, #6888fc, #3cbcfc, #00e8d8, #58d854, #b8f818,
+    ];
+    property <int> step: 0;
+    property <color> glow: root.cycle[root.step];
+
+    Timer {
+        interval: 125ms;
+        running: root.running;
+        triggered => {
+            root.step = Math.mod(root.step + 1, root.cycle.length);
+        }
+    }
+
+    min-width: 64px;
+    min-height: 64px;
+    background: touch.pressed ? root.glow : Nes.black;
+    border-width: 2 * Nes.frame;
+    border-color: root.glow;
+
+    Text {
+        width: root.width - 4 * Nes.frame - 8px;
+        text: root.text;
+        font-size: root.font-size;
+        color: touch.pressed ? Nes.black : Nes.gold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
         clicked => {
             root.clicked();
         }

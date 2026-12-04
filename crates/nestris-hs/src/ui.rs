@@ -271,7 +271,10 @@ fn apply(ui: &MainWindow, update: UiUpdate) {
             ui.set_host_ok(s.host_ok);
             ui.set_host_warn(s.host_warn);
         }
-        UiUpdate::Session(s) => ui.set_player(s.player.unwrap_or_default().into()),
+        UiUpdate::Session(s) => {
+            ui.set_player(s.player.unwrap_or_default().into());
+            ui.set_checkout_s(s.checkout_in_s.map_or(-1, |s| s as i32));
+        }
         UiUpdate::PlayerPage(p) => {
             ui.set_pp_name(p.name.into());
             ui.set_pp_games(p.games.into());
