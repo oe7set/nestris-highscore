@@ -12,6 +12,40 @@ export struct InfoLine {
     value: string,
 }
 
+// Diagnosis line; level 0 ok, 1 warning, 2 bad, 3 section header.
+export struct DiagLine {
+    label: string,
+    value: string,
+    level: int,
+}
+
+component DiagPanel inherits NesPanel {
+    in property <[DiagLine]> lines;
+    for line in root.lines: HorizontalLayout {
+        height: line.level == 3 ? 48px : 34px;
+        Text {
+            width: line.level == 3 ? 400px : 230px;
+            text: line.label;
+            color: line.level == 3 ? Nes.gold : Nes.blue;
+            font-size: line.level == 3 ? Nes.text : Nes.small;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: line.value;
+            color: line.level == 2 ? Nes.red : line.level == 1 ? Nes.gold : Nes.white;
+            font-size: Nes.small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+    }
+}
+
 export global AdminData {
     // "" closed, "pin" PIN pad, "menu" settings.
     in-out property <string> screen;
@@ -21,6 +55,9 @@ export global AdminData {
     in-out property <string> pin-entry;
 
     in-out property <int> tab;
+    // Diagnosis tab: PC + delays (left), capture (right); refreshed every 2 s.
+    in-out property <[DiagLine]> diag-left;
+    in-out property <[DiagLine]> diag-right;
     in-out property <[ScoreRow]> games;
     in-out property <int> games-page;
     in-out property <int> games-pages: 1;
@@ -227,7 +264,7 @@ export component AdminScreen inherits VerticalLayout {
     HorizontalLayout {
         height: 56px;
         spacing: 12px;
-        for t[i] in ["SPIELE", "SPIELER", "SYSTEM"]: Rectangle {
+        for t[i] in ["SPIELE", "SPIELER", "SYSTEM", "DIAGNOSE"]: Rectangle {
             width: 220px;
             background: AdminData.tab == i ? Nes.gold : Nes.black;
             border-width: Nes.frame;
@@ -464,6 +501,20 @@ export component AdminScreen inherits VerticalLayout {
     }
 
     // ---- SYSTEM
+    if AdminData.tab == 3: HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 24px;
+        DiagPanel {
+            horizontal-stretch: 1;
+            lines: AdminData.diag-left;
+        }
+
+        DiagPanel {
+            horizontal-stretch: 1;
+            lines: AdminData.diag-right;
+        }
+    }
+
     if AdminData.tab == 2: HorizontalLayout {
         vertical-stretch: 1;
         spacing: 24px;

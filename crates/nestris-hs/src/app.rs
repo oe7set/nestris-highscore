@@ -132,6 +132,10 @@ pub struct Core {
     live_interval_ms: Millis,
     last_live_push: Millis,
     live_shown: bool,
+    /// Machine readings and delay windows for the diagnosis tab.
+    sampler: crate::sysinfo::Sampler,
+    lag: admin::LagWindow,
+    last_diag: Millis,
     /// Start of the local day the lists were built for (refresh at midnight).
     day_start: Millis,
     /// Finished game that just got its player: show the result card.
@@ -168,6 +172,9 @@ impl Core {
             live_interval_ms: 1000 / Millis::from(live_hz.max(1)),
             last_live_push: 0,
             live_shown: false,
+            sampler: crate::sysinfo::Sampler::default(),
+            lag: admin::LagWindow::default(),
+            last_diag: 0,
             day_start: 0,
             game_over: None,
             replay: None,
@@ -209,7 +216,9 @@ impl Core {
             self.day_start = day;
             self.dirty.lists = true; // "HEUTE" starts over at midnight
         }
-        self.feed(now, Input::Tick)
+        self.feed(now, Input::Tick)?;
+        self.diag_tick(now);
+        Ok(())
     }
 
     /// When the core must run again for a throttled live frame.
@@ -316,6 +325,7 @@ impl Core {
     fn station(&mut self, now: Millis, msg: StationMsg) -> Result<()> {
         match msg {
             StationMsg::Live(l) => {
+                self.lag.live(now, &l);
                 if let Some(id) = l.game_id.as_deref() {
                     match self.track.as_mut().filter(|t| t.game_id == id) {
                         Some(t) => t.lines(l.lines),
@@ -334,7 +344,7 @@ impl Core {
                 if s.state == "offline" {
                     tracing::warn!("nestris-station is offline");
                 }
-                self.status = Some(s);
+                self.status = Some(*s);
                 self.dirty.status = true;
             }
             StationMsg::GameStart(start) => {

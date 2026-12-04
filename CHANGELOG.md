@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added (diagnosis)
+- Settings menu tab DIAGNOSE, refreshed every 2 s: PC load (CPU, CPU
+  pressure, load, RAM, temperature, nestris-hs itself), capture (card fps,
+  engine fps, dropped and missing frames, engine time against the frame
+  budget, from the station's `status.perf`) and latency (station frame age,
+  MQTT to nestris-hs, nestris-hs to the screen). Warnings in gold, critical
+  values in red.
+
 ### Changed (live view)
 - While a game runs the left panel shows live statistics instead of the
   playfield: tetris rate, clear counts (tetris/triple/double/single, counted

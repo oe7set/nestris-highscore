@@ -50,6 +50,8 @@ pub struct Lists {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveView {
+    /// When the core sent it (the UI measures its own delay from this).
+    pub sent_at: Millis,
     pub score: String,
     pub lines: String,
     pub level: String,
@@ -147,6 +149,19 @@ pub struct AdminView {
     pub event_active: bool,
 }
 
+/// One line of the diagnosis tab.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiagLine {
+    pub label: String,
+    pub value: String,
+    /// 0 ok, 1 warning (gold), 2 bad (red), 3 section header.
+    pub level: u8,
+}
+
+/// Highest delay from the core sending a live frame to the UI applying it,
+/// since the diagnosis tab last read it (written on the UI thread).
+pub static UI_LAG_MAX_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+
 /// Games per page in the settings menu.
 pub const ADMIN_GAMES: usize = 9;
 
@@ -191,6 +206,8 @@ pub enum UiUpdate {
     PlayerPage(PlayerPageView),
     Pin(PinView),
     Admin(Box<AdminView>),
+    /// The diagnosis tab (sent every 2 s while the settings menu is open).
+    Diag(Vec<DiagLine>),
     /// A replay frame, or `None` when the replay was closed by the core
     /// (a new game started, the file is missing).
     Replay(Option<Box<ReplayView>>),
@@ -497,6 +514,7 @@ pub fn live(l: &hs_core::payload::Live, track: Option<&GameTrack>, now: Millis) 
     let level = l.level.unwrap_or(0);
     let clears = track.map_or([0; 4], |t| t.clears);
     LiveView {
+        sent_at: now,
         drought_long: l.drought >= 13,
         max_drought: l.max_drought.to_string(),
         clears: clears.map(|c| c.to_string()),

@@ -19,6 +19,7 @@ mod pin;
 mod replay;
 mod sim;
 mod store;
+mod sysinfo;
 mod ui;
 mod view;
 

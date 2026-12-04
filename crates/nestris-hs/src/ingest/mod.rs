@@ -13,7 +13,7 @@ use hs_core::payload::{GameEnd, GameStart, Live, PlayerPresence, Status, topic};
 /// A parsed message from the station.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StationMsg {
-    Status(Status),
+    Status(Box<Status>),
     Player(PlayerPresence),
     Live(Box<Live>),
     GameStart(GameStart),
@@ -29,7 +29,7 @@ pub fn parse_message(prefix: &str, station: &str, topic_name: &str, payload: &[u
     let suffix = topic_name.strip_prefix(&base)?;
     let text = std::str::from_utf8(payload).ok()?;
     let parsed = match suffix {
-        topic::STATUS => serde_json::from_str(text).map(StationMsg::Status),
+        topic::STATUS => serde_json::from_str(text).map(|s| StationMsg::Status(Box::new(s))),
         topic::PLAYER => serde_json::from_str(text).map(StationMsg::Player),
         topic::LIVE => serde_json::from_str(text).map(|l| StationMsg::Live(Box::new(l))),
         topic::GAME_START => serde_json::from_str(text).map(StationMsg::GameStart),

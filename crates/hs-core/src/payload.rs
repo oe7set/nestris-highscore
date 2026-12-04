@@ -65,6 +65,51 @@ pub struct Status {
     pub fps: f64,
     #[serde(default)]
     pub dropped_frames: u64,
+    /// Geometry lock: `unlocked`, `acquiring`, `locked`, `drift`, `lost`.
+    #[serde(default)]
+    pub lock: String,
+    #[serde(default)]
+    pub uptime_s: u64,
+    /// Pipeline performance of the last window (station 0.3.0+).
+    #[serde(default)]
+    pub perf: Option<Perf>,
+}
+
+/// `status.perf`: the station's pipeline telemetry (see nestris-station
+/// `telemetry.rs`). Shown in the diagnosis tab.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Perf {
+    /// Frames ffmpeg delivered per second.
+    #[serde(default)]
+    pub capture_fps: f64,
+    /// Frames the engine processed per second.
+    #[serde(default)]
+    pub fps: f64,
+    #[serde(default)]
+    pub target_fps: Option<f64>,
+    /// Share of delivered frames dropped because the engine fell behind.
+    #[serde(default)]
+    pub drop_rate: f64,
+    /// Frames missing from the source in this window.
+    #[serde(default)]
+    pub missing: u64,
+    #[serde(default)]
+    pub dropped_total: u64,
+    #[serde(default)]
+    pub missing_total: u64,
+    #[serde(default)]
+    pub engine_ms_p50: Option<f64>,
+    #[serde(default)]
+    pub engine_ms_p95: Option<f64>,
+    /// Read from ffmpeg until the result is out.
+    #[serde(default)]
+    pub frame_age_ms_p95: Option<f64>,
+    #[serde(default)]
+    pub live_hz: f64,
+    #[serde(default)]
+    pub size: Option<String>,
+    #[serde(default)]
+    pub cpu_pct: Option<f64>,
 }
 
 /// `live` (QoS 0, up to `live_max_hz`). The app throttles it to ~10 Hz.
@@ -104,6 +149,12 @@ pub struct Live {
     /// attract-mode demo; such games never produce events.
     #[serde(default)]
     pub demo: Option<String>,
+    /// Time from reading the frame off the capture to this message (ms).
+    #[serde(default)]
+    pub frame_age_ms: Option<f64>,
+    /// When the station published this message.
+    #[serde(default)]
+    pub ts: Option<String>,
 }
 
 /// `event/game_start`.

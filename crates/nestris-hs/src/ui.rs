@@ -242,6 +242,8 @@ fn apply(ui: &MainWindow, update: UiUpdate) {
         }
         UiUpdate::Live(Some(v)) => {
             let v = *v;
+            let lag = crate::clock::now_ms() - v.sent_at;
+            crate::view::UI_LAG_MAX_MS.fetch_max(lag, std::sync::atomic::Ordering::Relaxed);
             ui.set_live_score(v.score.into());
             ui.set_live_lines(v.lines.into());
             ui.set_live_level(v.level.into());
@@ -315,6 +317,25 @@ fn apply(ui: &MainWindow, update: UiUpdate) {
                 admin.set_pin_stage(p.stage.into());
                 admin.set_pin_message(p.message.into());
             }
+        }
+        UiUpdate::Diag(lines) => {
+            // Left: PC and delays; right: from the CAPTURE header on.
+            let split =
+                lines.iter().position(|l| l.level == 3 && l.label == "CAPTURE").unwrap_or(lines.len());
+            let conv = |ls: &[crate::view::DiagLine]| -> ModelRc<DiagLine> {
+                let v: Vec<DiagLine> = ls
+                    .iter()
+                    .map(|l| DiagLine {
+                        label: l.label.clone().into(),
+                        value: l.value.clone().into(),
+                        level: i32::from(l.level),
+                    })
+                    .collect();
+                ModelRc::new(VecModel::from(v))
+            };
+            let admin = ui.global::<AdminData>();
+            admin.set_diag_left(conv(&lines[..split]));
+            admin.set_diag_right(conv(&lines[split..]));
         }
         UiUpdate::Admin(a) => {
             let a = *a;

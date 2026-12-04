@@ -9,9 +9,9 @@ import "../assets/fonts/PressStart2P-Regular.ttf";
 import { Nes } from "theme.slint";
 import { NesPanel, NesButton, Lamp, ScoreTable, ScoreRow, StatBox } from "components.slint";
 import { PlayerItem, PickerScreen, KeyboardScreen, GameOverScreen, PlayerScreen, ReplayScreen } from "screens.slint";
-import { AdminData, InfoLine, PinScreen, AdminScreen } from "admin.slint";
+import { AdminData, InfoLine, DiagLine, PinScreen, AdminScreen } from "admin.slint";
 
-export { ScoreRow, PlayerItem, AdminData, InfoLine }
+export { ScoreRow, PlayerItem, AdminData, InfoLine, DiagLine }
 
 component StatusBar inherits Rectangle {
     in property <string> station-name;
