@@ -1,0 +1,22 @@
+NESTris Highscore-Station (nestris-hs)
+Copyright (C) 2026 Retroverse (retroverse.at)
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See LICENSE.
+
+Third-party components
+----------------------
+
+- Slint (https://slint.dev), used under the GNU GPL v3 option of its license.
+- nestris-core crates (https://github.com/ErwinSpitaler/nestris-core),
+  Apache License 2.0.
+
+Assets (added in phase 3, each with its license file next to it):
+
+- Press Start 2P font by CodeMan38, SIL Open Font License 1.1
+  (assets/fonts/OFL-PressStart2P.txt).
+
+The "NES Tetris" font is licensed for non-commercial use only and is NOT
+distributed with this program; it can be configured locally (ui.font_path).

@@ -1,0 +1,8 @@
+/target
+/dist
+*.db
+*.db-wal
+*.db-shm
+/dev-state
+config.local.toml
+*.log

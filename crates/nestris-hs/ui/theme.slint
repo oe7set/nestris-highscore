@@ -1,0 +1,27 @@
+// NES Tetris look: colours and sizes (see docs/UI.md, "Style rules").
+// Colours only from the NES palette; text sizes are multiples of 8 px
+// (Press Start 2P is drawn on an 8-px grid).
+
+export global Nes {
+    out property <color> black: #000000;
+    out property <color> white: #fcfcfc;
+    // Inner line of the NES frame, headers.
+    out property <color> blue: #3cbcfc;
+    // Highlights, rank 1.
+    out property <color> gold: #f8b800;
+    // OK, own entries.
+    out property <color> green: #58d854;
+    // Errors, "new highscore".
+    out property <color> red: #f83800;
+    out property <color> grey: #7c7c7c;
+    // Background of the own row.
+    out property <color> own-row: #003c14;
+
+    out property <length> small: 16px;
+    out property <length> text: 24px;
+    out property <length> big: 32px;
+    out property <length> huge: 48px;
+
+    // Frame: white outer line, gap, blue inner line.
+    out property <length> frame: 4px;
+}

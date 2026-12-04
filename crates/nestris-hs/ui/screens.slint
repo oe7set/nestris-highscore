@@ -1,0 +1,412 @@
+// Phase-4 screens: player picker, NES keyboard, game-over card.
+// They only display data and report touches; the decisions (which game,
+// which player, is the name free) are made in Rust (src/app.rs, src/ui.rs).
+
+import { Nes } from "theme.slint";
+import { NesPanel, NesButton, StatBox } from "components.slint";
+
+// One entry of the picker (filled from Rust, view.rs `PlayerRow`).
+export struct PlayerItem {
+    id: string,
+    name: string,
+}
+
+// Player picker for check-in, "WER HAT GESPIELT?" and "DAS WAR ICH".
+// Shows one page of 12 players (3x4 big touch buttons); paging and the
+// A-Z filter reload the page from Rust.
+export component PickerScreen inherits VerticalLayout {
+    // "checkin" | "answer" | "claim"
+    in property <string> mode;
+    in property <[PlayerItem]> players;
+    in property <int> page;
+    in property <int> pages: 1;
+    in property <string> filter;
+    // Only for "answer": the game in question and the seconds left.
+    in property <string> game-score;
+    in property <string> game-lines;
+    in property <string> game-level;
+    in property <int> seconds;
+    callback load(string /* filter */, int /* page */);
+    callback pick(string /* player id */);
+    callback new-player();
+    callback skip();
+    callback back();
+
+    property <length> gap: 12px;
+    padding: 24px;
+    padding-top: 16px;
+    spacing: 16px;
+
+    // Title line.
+    HorizontalLayout {
+        height: 48px;
+        spacing: 24px;
+        Text {
+            text: root.mode == "answer" ? "WER HAT GESPIELT?" : root.mode == "claim" ? "WER WAR DAS?" : "CHECK-IN: NAME WÄHLEN";
+            color: root.mode == "checkin" ? Nes.gold : Nes.red;
+            font-size: Nes.big;
+            vertical-alignment: center;
+        }
+
+        if root.mode == "answer": Text {
+            horizontal-stretch: 1;
+            text: "SCORE " + root.game-score + "  LINES " + root.game-lines + "  LV " + root.game-level;
+            color: Nes.white;
+            font-size: Nes.small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if root.mode == "answer": Text {
+            width: 96px;
+            text: root.seconds;
+            color: root.seconds <= 10 ? Nes.red : Nes.gold;
+            font-size: Nes.big;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    // A-Z filter in two rows.
+    for letters in [
+        ["ALLE", "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"],
+        ["M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"],
+    ]: HorizontalLayout {
+        height: 52px;
+        spacing: 6px;
+        for l in letters: Rectangle {
+            property <string> key: l == "ALLE" ? "" : l;
+            horizontal-stretch: l == "ALLE" ? 2 : 1;
+            background: root.filter == key ? Nes.white : Nes.black;
+            border-width: 2px;
+            border-color: root.filter == key ? Nes.white : Nes.blue;
+            Text {
+                text: l;
+                color: root.filter == key ? Nes.black : Nes.white;
+                font-size: Nes.small;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.load(key, 0);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 24px;
+
+        // 3 x 4 player buttons, positioned by index (one page only).
+        grid := Rectangle {
+            horizontal-stretch: 1;
+            property <length> cell-w: (self.width - 2 * root.gap) / 3;
+            property <length> cell-h: (self.height - 3 * root.gap) / 4;
+            for p[i] in root.players: NesButton {
+                x: Math.mod(i, 3) * (grid.cell-w + root.gap);
+                y: Math.floor(i / 3) * (grid.cell-h + root.gap);
+                width: grid.cell-w;
+                height: grid.cell-h;
+                text: p.name;
+                accent: Nes.white;
+                clicked => {
+                    root.pick(p.id);
+                }
+            }
+            if root.players.length == 0: Text {
+                text: root.filter == "" ? "NOCH KEINE SPIELER" : "KEINE NAMEN MIT " + root.filter;
+                color: Nes.grey;
+                font-size: Nes.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            width: 300px;
+            spacing: root.gap;
+            NesButton {
+                height: 96px;
+                text: "NEUER\nSPIELER";
+                accent: Nes.green;
+                clicked => {
+                    root.new-player();
+                }
+            }
+
+            HorizontalLayout {
+                spacing: root.gap;
+                height: 80px;
+                NesButton {
+                    text: "<";
+                    font-size: Nes.big;
+                    enabled: root.page > 0;
+                    clicked => {
+                        root.load(root.filter, root.page - 1);
+                    }
+                }
+
+                Text {
+                    width: 100px;
+                    text: (root.page + 1) + "/" + root.pages;
+                    color: Nes.white;
+                    font-size: Nes.small;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                NesButton {
+                    text: ">";
+                    font-size: Nes.big;
+                    enabled: root.page + 1 < root.pages;
+                    clicked => {
+                        root.load(root.filter, root.page + 1);
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+
+            if root.mode == "answer": NesButton {
+                height: 80px;
+                text: "ÜBERSPRINGEN";
+                font-size: Nes.small;
+                accent: Nes.grey;
+                clicked => {
+                    root.skip();
+                }
+            }
+            if root.mode != "answer": NesButton {
+                height: 80px;
+                text: "ZURÜCK";
+                font-size: Nes.small;
+                clicked => {
+                    root.back();
+                }
+            }
+        }
+    }
+}
+
+// NES keyboard for a new nickname (2-15 characters, see hs-core nickname).
+export component KeyboardScreen inherits VerticalLayout {
+    in property <string> entry;
+    // Message for the current entry ("" = can be created).
+    in property <string> problem;
+    in property <bool> card-hint;
+    callback key(string);
+    callback erase();
+    callback ok();
+    callback back();
+
+    property <length> gap: 8px;
+    padding: 24px;
+    padding-top: 16px;
+    spacing: 16px;
+
+    HorizontalLayout {
+        height: 48px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.card-hint ? "NEUE KARTE: NAME EINGEBEN" : "NEUER SPIELER: NAME EINGEBEN";
+            color: Nes.gold;
+            font-size: Nes.big;
+            vertical-alignment: center;
+        }
+    }
+
+    HorizontalLayout {
+        height: 104px;
+        spacing: 24px;
+        NesPanel {
+            width: 760px;
+            inner-padding: 16px;
+            Text {
+                // Underscore cursor like the NES name entry.
+                text: root.entry + "_";
+                color: Nes.white;
+                font-size: Nes.huge;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.entry == "" ? "2 BIS 15 ZEICHEN" : root.problem == "" ? "OK!" : root.problem;
+            color: root.entry == "" ? Nes.grey : root.problem == "" ? Nes.green : Nes.red;
+            font-size: Nes.small;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    for row in [
+        ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"],
+        ["N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"],
+        ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "_", "-"],
+    ]: HorizontalLayout {
+        height: 76px;
+        spacing: root.gap;
+        for k in row: NesButton {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: k;
+            clicked => {
+                root.key(k);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        height: 76px;
+        spacing: root.gap;
+        NesButton {
+            width: 220px;
+            text: "ZURÜCK";
+            font-size: Nes.small;
+            accent: Nes.grey;
+            clicked => {
+                root.back();
+            }
+        }
+
+        NesButton {
+            horizontal-stretch: 1;
+            text: "LEERZEICHEN";
+            font-size: Nes.small;
+            clicked => {
+                root.key(" ");
+            }
+        }
+
+        NesButton {
+            width: 220px;
+            text: "LÖSCHEN";
+            font-size: Nes.small;
+            accent: Nes.red;
+            clicked => {
+                root.erase();
+            }
+        }
+
+        NesButton {
+            width: 220px;
+            text: "OK";
+            font-size: Nes.big;
+            accent: Nes.green;
+            enabled: root.entry != "" && root.problem == "";
+            clicked => {
+                root.ok();
+            }
+        }
+    }
+}
+
+// Result card after a game that has a player.
+export component GameOverScreen inherits Rectangle {
+    in property <bool> active;
+    in property <string> name;
+    in property <string> score;
+    in property <string> lines;
+    in property <string> level;
+    in property <string> headline;
+    in property <string> rank-today;
+    in property <string> rank-all;
+    in property <string> today-title;
+    callback close();
+
+    // 2 Hz blinking headline: the only animation, and only while shown.
+    property <bool> blink: true;
+    Timer {
+        interval: 500ms;
+        running: root.active && root.headline != "";
+        triggered => {
+            root.blink = !root.blink;
+        }
+    }
+
+    TouchArea {
+        clicked => {
+            root.close();
+        }
+    }
+
+    NesPanel {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 880px;
+        height: 560px;
+        title: "GAME OVER";
+        title-color: Nes.red;
+        inner-padding: 32px;
+
+        Text {
+            height: 48px;
+            text: root.headline;
+            color: root.blink ? Nes.red : Nes.gold;
+            font-size: Nes.big;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: root.name;
+            color: Nes.green;
+            font-size: Nes.huge;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            spacing: 24px;
+            StatBox {
+                horizontal-stretch: 2;
+                label: "SCORE";
+                value: root.score;
+            }
+
+            StatBox {
+                horizontal-stretch: 1;
+                label: "LINES";
+                value: root.lines;
+            }
+
+            StatBox {
+                horizontal-stretch: 1;
+                label: "LEVEL";
+                value: root.level;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 24px;
+            for item in [
+                { label: "PLATZ " + root.today-title, value: root.rank-today },
+                { label: "PLATZ ALL-TIME", value: root.rank-all },
+            ]: StatBox {
+                horizontal-stretch: 1;
+                label: item.label;
+                value: item.value;
+                value-color: item.value == "1" ? Nes.gold : Nes.white;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            NesButton {
+                width: 240px;
+                height: 64px;
+                text: "OK";
+                clicked => {
+                    root.close();
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,273 @@
+// Reusable NES-style building blocks.
+
+import { Nes } from "theme.slint";
+
+// One line of a highscore / recent-games list (filled from Rust, view.rs `Row`).
+export struct ScoreRow {
+    rank: string,
+    name: string,
+    score: string,
+    lines: string,
+    level: string,
+    when: string,
+    game-id: string,
+    own: bool,
+    unclaimed: bool,
+    claimable: bool,
+}
+
+// The NES box: white outer line, blue inner line, square corners. An
+// optional title sits on the top border like the console's "LINES-" box.
+export component NesPanel inherits Rectangle {
+    in property <string> title;
+    in property <color> title-color: Nes.white;
+    in property <length> inner-padding: 20px;
+    background: Nes.black;
+    border-width: Nes.frame;
+    border-color: Nes.white;
+
+    Rectangle {
+        x: Nes.frame + 2px;
+        y: Nes.frame + 2px;
+        width: parent.width - 2 * (Nes.frame + 2px);
+        height: parent.height - 2 * (Nes.frame + 2px);
+        border-width: Nes.frame;
+        border-color: Nes.blue;
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        padding: root.inner-padding;
+        padding-top: root.title == "" ? root.inner-padding : root.inner-padding + 8px;
+        @children
+    }
+
+    if root.title != "": Rectangle {
+        x: 24px;
+        y: -12px;
+        width: title-text.preferred-width + 16px;
+        height: 24px;
+        background: Nes.black;
+        title-text := Text {
+            text: root.title;
+            color: root.title-color;
+            font-size: Nes.text;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Framed touch button, inverted while pressed. Min. 64x64 px touch target.
+export component NesButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <length> font-size: Nes.text;
+    in property <color> accent: Nes.white;
+    callback clicked();
+
+    min-width: 64px;
+    min-height: 64px;
+    background: touch.pressed && root.enabled ? root.accent : Nes.black;
+    border-width: Nes.frame;
+    border-color: root.enabled ? root.accent : Nes.grey;
+
+    Text {
+        text: root.text;
+        font-size: root.font-size;
+        color: !root.enabled ? Nes.grey : touch.pressed ? Nes.black : root.accent;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A small status lamp with label for the status bar.
+export component Lamp inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> warn;
+    spacing: 8px;
+    alignment: start;
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        y: (parent.height - self.height) / 2;
+        background: root.on ? Nes.green : root.warn ? Nes.gold : Nes.red;
+    }
+
+    Text {
+        text: root.label;
+        color: Nes.white;
+        font-size: Nes.small;
+        vertical-alignment: center;
+    }
+}
+
+// Highscore table (or the recent-games list with `show-when`).
+export component ScoreTable inherits VerticalLayout {
+    in property <[ScoreRow]> rows;
+    in property <bool> show-rank: true;
+    in property <bool> show-when: false;
+    in property <string> empty-text: "NOCH KEINE SPIELE";
+    callback row-clicked(ScoreRow);
+
+    spacing: 2px;
+    alignment: start;
+
+    HorizontalLayout {
+        height: 32px;
+        spacing: 24px;
+        padding-left: 8px;
+        padding-right: 8px;
+        if root.show-rank: Text {
+            width: 48px;
+            text: "NR";
+            color: Nes.blue;
+            font-size: Nes.small;
+            vertical-alignment: center;
+        }
+        if root.show-when: Text {
+            width: 120px;
+            text: "ZEIT";
+            color: Nes.blue;
+            font-size: Nes.small;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: "NAME";
+            color: Nes.blue;
+            font-size: Nes.small;
+            vertical-alignment: center;
+        }
+
+        Text {
+            width: 168px;
+            text: "SCORE";
+            color: Nes.blue;
+            font-size: Nes.small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        Text {
+            width: 96px;
+            text: "LINES";
+            color: Nes.blue;
+            font-size: Nes.small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        Text {
+            width: 48px;
+            text: "LV";
+            color: Nes.blue;
+            font-size: Nes.small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    for row[i] in root.rows: Rectangle {
+        height: 44px;
+        background: row.own ? Nes.own-row : transparent;
+        property <color> fg: row.unclaimed ? Nes.grey : row.own ? Nes.green : (root.show-rank && row.rank == "01") ? Nes.gold : Nes.white;
+        HorizontalLayout {
+            spacing: 24px;
+            padding-left: 8px;
+            padding-right: 8px;
+            if root.show-rank: Text {
+                width: 48px;
+                text: row.rank;
+                color: fg;
+                font-size: Nes.text;
+                vertical-alignment: center;
+            }
+            if root.show-when: Text {
+                width: 120px;
+                text: row.when;
+                color: fg;
+                font-size: Nes.small;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: row.claimable ? row.name + "  ?" : row.name;
+                color: row.claimable ? Nes.gold : fg;
+                font-size: Nes.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                width: 168px;
+                text: row.score;
+                color: fg;
+                font-size: Nes.text;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+
+            Text {
+                width: 96px;
+                text: row.lines;
+                color: fg;
+                font-size: Nes.text;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+
+            Text {
+                width: 48px;
+                text: row.level;
+                color: fg;
+                font-size: Nes.text;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+
+        TouchArea {
+            clicked => {
+                root.row-clicked(row);
+            }
+        }
+    }
+
+    if root.rows.length == 0: Text {
+        height: 120px;
+        text: root.empty-text;
+        color: Nes.grey;
+        font-size: Nes.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Label + big value, like the console's SCORE / LINES / LEVEL boxes.
+export component StatBox inherits NesPanel {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color: Nes.white;
+    in property <length> value-size: Nes.big;
+    inner-padding: 16px;
+    Text {
+        text: root.label;
+        color: Nes.blue;
+        font-size: Nes.small;
+    }
+
+    Text {
+        text: root.value;
+        color: root.value-color;
+        font-size: root.value-size;
+        horizontal-alignment: right;
+    }
+}

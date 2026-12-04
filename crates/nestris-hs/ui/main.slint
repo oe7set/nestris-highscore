@@ -1,0 +1,664 @@
+// Main window of the highscore station (1366x768 touch panel).
+// Screens, highest priority first: picker / keyboard (check-in, "who
+// played?", claim), game-over card, live (game running), home (rotating
+// lists). Replay and settings follow in phases 5-6.
+// All data is pushed from Rust (src/ui.rs); the UI only displays and
+// reports touches.
+
+import "../assets/fonts/PressStart2P-Regular.ttf";
+import { Nes } from "theme.slint";
+import { NesPanel, NesButton, Lamp, ScoreTable, ScoreRow, StatBox } from "components.slint";
+import { PlayerItem, PickerScreen, KeyboardScreen, GameOverScreen } from "screens.slint";
+
+export { ScoreRow, PlayerItem }
+
+component StatusBar inherits Rectangle {
+    in property <string> station-name;
+    in property <string> player;
+    in property <bool> capture-ok;
+    in property <string> capture-text;
+    in property <bool> broker-up;
+    in property <bool> host-ok;
+    in property <bool> host-warn;
+    in property <string> host-text;
+    callback logo-tapped();
+
+    height: 64px;
+    background: Nes.black;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 32px;
+        // The logo is also the hidden entry to the PIN menu (5 taps).
+        Rectangle {
+            width: logo.preferred-width;
+            logo := Text {
+                text: "RETROVERSE";
+                color: Nes.gold;
+                font-size: Nes.text;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.logo-tapped();
+                }
+            }
+        }
+
+        Text {
+            text: root.station-name;
+            color: Nes.white;
+            font-size: Nes.small;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.player == "" ? "NIEMAND EINGECHECKT" : "SPIELER: " + root.player;
+            color: root.player == "" ? Nes.grey : Nes.green;
+            font-size: Nes.small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        Lamp {
+            label: root.capture-text;
+            on: root.capture-ok;
+        }
+
+        Lamp {
+            label: "MQTT";
+            on: root.broker-up;
+        }
+
+        Lamp {
+            label: root.host-text;
+            on: root.host-ok;
+            warn: root.host-warn;
+        }
+    }
+
+    // NES-style separator line.
+    Rectangle {
+        y: parent.height - 4px;
+        height: 4px;
+        background: Nes.white;
+    }
+}
+
+component HomeScreen inherits HorizontalLayout {
+    in property <[ScoreRow]> all-time;
+    in property <[ScoreRow]> today;
+    in property <[ScoreRow]> recent;
+    in property <string> today-title;
+    in property <int> games-today;
+    in property <string> player;
+    in property <int> rotate-s;
+    in property <bool> active;
+    callback check-in();
+    callback check-out();
+    callback row-clicked(ScoreRow);
+
+    property <int> page: 0;
+    // Rotation steps to skip after a tap, so the chosen list stays readable.
+    property <int> hold: 0;
+    padding: 24px;
+    padding-top: 32px;
+    spacing: 32px;
+
+    // Page rotation; stops while hidden so it costs nothing during a game.
+    Timer {
+        interval: root.rotate-s * 1s;
+        running: root.active && root.rotate-s > 0;
+        triggered => {
+            if root.hold > 0 {
+                root.hold -= 1;
+            } else {
+                root.page = Math.mod(root.page + 1, 3);
+            }
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 16px;
+        NesPanel {
+            vertical-stretch: 1;
+            title: root.page == 0 ? "ALL-TIME TOP 10" : root.page == 1 ? root.today-title + " TOP 10" : "LETZTE SPIELE";
+            title-color: root.page == 0 ? Nes.gold : Nes.white;
+            ScoreTable {
+                rows: root.page == 0 ? root.all-time : root.page == 1 ? root.today : root.recent;
+                show-rank: root.page != 2;
+                show-when: root.page == 2;
+                row-clicked(r) => {
+                    root.hold = 3;
+                    root.row-clicked(r);
+                }
+            }
+        }
+
+        // Page tabs: tap to switch (rotation continues from there).
+        HorizontalLayout {
+            height: 48px;
+            spacing: 16px;
+            for label[i] in ["ALL-TIME", root.today-title, "LETZTE"]: Rectangle {
+                horizontal-stretch: 1;
+                background: root.page == i ? Nes.white : Nes.black;
+                border-width: 2px;
+                border-color: Nes.white;
+                Text {
+                    text: label;
+                    font-size: Nes.small;
+                    color: root.page == i ? Nes.black : Nes.white;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.page = i;
+                        root.hold = 3;
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        width: 380px;
+        spacing: 32px;
+        if root.player == "": NesButton {
+            height: 200px;
+            text: "CHECK-IN";
+            font-size: Nes.big;
+            accent: Nes.gold;
+            clicked => {
+                root.check-in();
+            }
+        }
+        if root.player != "": NesPanel {
+            height: 200px;
+            title: "SPIELER";
+            Text {
+                text: root.player;
+                color: Nes.green;
+                font-size: Nes.big;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                height: 16px;
+            }
+
+            NesButton {
+                height: 64px;
+                text: "AUSCHECKEN";
+                font-size: Nes.small;
+                clicked => {
+                    root.check-out();
+                }
+            }
+        }
+        NesPanel {
+            vertical-stretch: 1;
+            title: root.today-title;
+            Text {
+                text: "SPIELE";
+                color: Nes.blue;
+                font-size: Nes.small;
+            }
+
+            Text {
+                text: root.games-today;
+                color: Nes.white;
+                font-size: Nes.big;
+                horizontal-alignment: right;
+            }
+
+            Rectangle {
+                height: 16px;
+            }
+
+            Text {
+                text: "BESTER";
+                color: Nes.blue;
+                font-size: Nes.small;
+            }
+
+            Text {
+                text: root.today.length > 0 ? root.today[0].name : "------";
+                color: Nes.gold;
+                font-size: Nes.text;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.today.length > 0 ? root.today[0].score : "------";
+                color: Nes.gold;
+                font-size: Nes.big;
+                horizontal-alignment: right;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+    }
+}
+
+component LiveScreen inherits HorizontalLayout {
+    in property <string> player;
+    in property <string> score;
+    in property <string> lines;
+    in property <string> level;
+    in property <string> trt;
+    in property <string> burn;
+    in property <string> drought;
+    in property <image> board;
+    in property <image> next;
+    in property <string> best-today;
+    in property <string> best-all;
+    callback check-in();
+
+    padding: 24px;
+    padding-top: 24px;
+    spacing: 32px;
+    alignment: center;
+
+    // 80x160 px board image shown 4x, pixel-exact.
+    NesPanel {
+        width: 320px + 2 * 12px;
+        inner-padding: 12px;
+        Image {
+            width: 320px;
+            height: 640px;
+            source: root.board;
+            image-rendering: pixelated;
+        }
+    }
+
+    VerticalLayout {
+        width: 360px;
+        spacing: 24px;
+        StatBox {
+            label: "SCORE";
+            value: root.score;
+            value-size: Nes.huge;
+        }
+
+        StatBox {
+            label: "LINES";
+            value: root.lines;
+        }
+
+        StatBox {
+            label: "LEVEL";
+            value: root.level;
+        }
+
+        NesPanel {
+            title: "NEXT";
+            inner-padding: 24px;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 128px;
+                    height: 64px;
+                    source: root.next;
+                    image-rendering: pixelated;
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    VerticalLayout {
+        width: 420px;
+        spacing: 24px;
+        NesPanel {
+            title: "SPIELER";
+            if root.player != "": Text {
+                text: root.player;
+                color: Nes.green;
+                font-size: Nes.big;
+                overflow: elide;
+            }
+            // Late check-in: the running game becomes the player's.
+            if root.player == "": NesButton {
+                height: 64px;
+                text: "CHECK-IN";
+                accent: Nes.gold;
+                clicked => {
+                    root.check-in();
+                }
+            }
+        }
+
+        NesPanel {
+            title: "STATISTIK";
+            for item in [
+                { label: "TETRIS-RATE", value: root.trt },
+                { label: "BURN", value: root.burn },
+                { label: "DROUGHT", value: root.drought },
+            ]: HorizontalLayout {
+                height: 40px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: item.label;
+                    color: Nes.blue;
+                    font-size: Nes.small;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: item.value;
+                    color: Nes.white;
+                    font-size: Nes.text;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        NesPanel {
+            title: "ZIEL";
+            Text {
+                text: "HEUTE";
+                color: Nes.blue;
+                font-size: Nes.small;
+            }
+
+            Text {
+                text: root.best-today;
+                color: Nes.gold;
+                font-size: Nes.text;
+                horizontal-alignment: right;
+            }
+
+            Rectangle {
+                height: 12px;
+            }
+
+            Text {
+                text: "ALL-TIME";
+                color: Nes.blue;
+                font-size: Nes.small;
+            }
+
+            Text {
+                text: root.best-all;
+                color: Nes.gold;
+                font-size: Nes.text;
+                horizontal-alignment: right;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "NESTris Highscore";
+    preferred-width: 1366px;
+    preferred-height: 768px;
+    background: Nes.black;
+    default-font-family: "Press Start 2P";
+
+    // ---- data from Rust
+    in property <string> station-name;
+    in property <[ScoreRow]> all-time;
+    in property <[ScoreRow]> today;
+    in property <[ScoreRow]> recent;
+    in property <string> today-title: "HEUTE";
+    in property <int> games-today;
+    in property <string> player;
+    in property <bool> capture-ok;
+    in property <string> capture-text: "CAPTURE";
+    in property <bool> broker-up;
+    in property <bool> host-ok;
+    in property <bool> host-warn;
+    in property <string> host-text: "HOST";
+    in property <int> rotate-s: 10;
+
+    in property <bool> live-active;
+    in property <string> live-score;
+    in property <string> live-lines;
+    in property <string> live-level;
+    in property <string> live-trt;
+    in property <string> live-burn;
+    in property <string> live-drought;
+    in property <image> live-board;
+    in property <image> live-next;
+
+    // Picker / keyboard. `mode`: "" closed, "checkin", "answer", "claim".
+    in-out property <string> mode;
+    in-out property <string> mode-game-id;
+    in-out property <bool> typing;
+    in property <[PlayerItem]> players;
+    in property <int> players-page;
+    in property <int> players-pages: 1;
+    in-out property <string> filter;
+    in-out property <string> entry;
+    // Error from the last create attempt (cleared on the next key).
+    in-out property <string> entry-error;
+    in property <bool> unknown-card;
+
+    // "WER HAT GESPIELT?"
+    in property <string> prompt-score;
+    in property <string> prompt-lines;
+    in property <string> prompt-level;
+    in-out property <int> prompt-seconds;
+
+    // Game-over card.
+    in-out property <bool> game-over-active;
+    in property <string> go-name;
+    in property <string> go-score;
+    in property <string> go-lines;
+    in property <string> go-level;
+    in property <string> go-headline;
+    in property <string> go-rank-today;
+    in property <string> go-rank-all;
+    in property <int> game-over-s: 15;
+
+    // ---- touches to Rust
+    callback check-out();
+    callback logo-tapped();
+    callback row-clicked(ScoreRow);
+    callback load-players(string /* filter */, int /* page */);
+    // Rust reads `mode` / `mode-game-id` to know what the pick is for.
+    callback pick(string /* player id */);
+    callback create(string /* nickname */);
+    callback skip-prompt();
+    // Pure helpers implemented in Rust (nickname rule, DB lookup).
+    pure callback check-nickname(string) -> string;
+    pure callback type-key(string /* entry */, string /* key */) -> string;
+    pure callback erase-key(string) -> string;
+
+    // Seconds without a touch on the picker; closes it after 60 s
+    // (not the prompt: that has its own countdown from Rust).
+    property <int> idle;
+
+    public function open-picker(m: string, game-id: string) {
+        root.mode = m;
+        root.mode-game-id = game-id;
+        root.typing = false;
+        root.idle = 0;
+        root.load-players("", 0);
+    }
+
+    public function open-keyboard() {
+        root.typing = true;
+        root.entry = "";
+        root.entry-error = "";
+        root.idle = 0;
+    }
+
+    public function close-picker() {
+        root.mode = "";
+        root.typing = false;
+        root.entry = "";
+        root.entry-error = "";
+    }
+
+    Timer {
+        interval: 1s;
+        running: root.mode != "";
+        triggered => {
+            root.idle += 1;
+            if root.mode == "answer" && root.prompt-seconds > 0 {
+                root.prompt-seconds -= 1;
+            }
+            if root.mode != "answer" && root.idle >= 60 {
+                root.close-picker();
+            }
+        }
+    }
+
+    Timer {
+        interval: root.game-over-s * 1s;
+        running: root.game-over-active;
+        triggered => {
+            root.game-over-active = false;
+        }
+    }
+
+    VerticalLayout {
+        StatusBar {
+            station-name: root.station-name;
+            player: root.player;
+            capture-ok: root.capture-ok;
+            capture-text: root.capture-text;
+            broker-up: root.broker-up;
+            host-ok: root.host-ok;
+            host-warn: root.host-warn;
+            host-text: root.host-text;
+            logo-tapped => {
+                root.logo-tapped();
+            }
+        }
+
+        if root.mode != "" && !root.typing: PickerScreen {
+            vertical-stretch: 1;
+            mode: root.mode;
+            players: root.players;
+            page: root.players-page;
+            pages: root.players-pages;
+            filter: root.filter;
+            game-score: root.prompt-score;
+            game-lines: root.prompt-lines;
+            game-level: root.prompt-level;
+            seconds: root.prompt-seconds;
+            load(f, p) => {
+                root.idle = 0;
+                root.filter = f;
+                root.load-players(f, p);
+            }
+            pick(id) => {
+                root.pick(id);
+                root.close-picker();
+            }
+            new-player => {
+                root.open-keyboard();
+            }
+            skip => {
+                root.skip-prompt();
+                root.close-picker();
+            }
+            back => {
+                root.close-picker();
+            }
+        }
+
+        if root.mode != "" && root.typing: KeyboardScreen {
+            vertical-stretch: 1;
+            entry: root.entry;
+            problem: root.entry-error != "" ? root.entry-error : root.check-nickname(root.entry);
+            card-hint: root.unknown-card && root.mode == "checkin";
+            key(k) => {
+                root.idle = 0;
+                root.entry-error = "";
+                root.entry = root.type-key(root.entry, k);
+            }
+            erase => {
+                root.idle = 0;
+                root.entry-error = "";
+                root.entry = root.erase-key(root.entry);
+            }
+            ok => {
+                // Rust answers with CreateResult: closes the picker or sets entry-error.
+                root.create(root.entry);
+            }
+            back => {
+                root.typing = false;
+                root.idle = 0;
+            }
+        }
+
+        if root.mode == "" && root.game-over-active: GameOverScreen {
+            vertical-stretch: 1;
+            active: root.game-over-active;
+            name: root.go-name;
+            score: root.go-score;
+            lines: root.go-lines;
+            level: root.go-level;
+            headline: root.go-headline;
+            rank-today: root.go-rank-today;
+            rank-all: root.go-rank-all;
+            today-title: root.today-title;
+            close => {
+                root.game-over-active = false;
+            }
+        }
+
+        if root.mode == "" && !root.game-over-active && !root.live-active: HomeScreen {
+            vertical-stretch: 1;
+            all-time: root.all-time;
+            today: root.today;
+            recent: root.recent;
+            today-title: root.today-title;
+            games-today: root.games-today;
+            player: root.player;
+            rotate-s: root.rotate-s;
+            active: true;
+            check-in => {
+                root.open-picker("checkin", "");
+            }
+            check-out => {
+                root.check-out();
+            }
+            row-clicked(r) => {
+                if r.claimable {
+                    root.open-picker("claim", r.game-id);
+                } else {
+                    root.row-clicked(r);
+                }
+            }
+        }
+
+        if root.mode == "" && !root.game-over-active && root.live-active: LiveScreen {
+            vertical-stretch: 1;
+            player: root.player;
+            score: root.live-score;
+            lines: root.live-lines;
+            level: root.live-level;
+            trt: root.live-trt;
+            burn: root.live-burn;
+            drought: root.live-drought;
+            board: root.live-board;
+            next: root.live-next;
+            best-today: root.today.length > 0 ? root.today[0].score : "------";
+            best-all: root.all-time.length > 0 ? root.all-time[0].score : "------";
+            check-in => {
+                root.open-picker("checkin", "");
+            }
+        }
+    }
+}

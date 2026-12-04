@@ -1,0 +1,67 @@
+# Changelog
+
+## [Unreleased]
+
+### Added (phase 4)
+- Player picker (`ui/screens.slint`): 12 players per page (recently active
+  first), A-Z / # filter, paging; used for check-in, "WER HAT GESPIELT?"
+  (with countdown and ÜBERSPRINGEN) and claiming an unclaimed game from the
+  lists (tap a `------ ?` row).
+- NES keyboard for a new nickname with a live rule/duplicate check
+  (`view::check_nickname`); the core re-checks on create.
+- Game-over card: name, score, lines, level, rank today / all-time and a
+  blinking headline (new record, top 10 today, personal best); closes after
+  15 s or on tap.
+- Late check-in from the live screen; a blank unknown RFID card opens the
+  name entry and is linked to the new player (removing it checks out).
+- Picker closes after 60 s without a touch; a tapped list tab stays for
+  three rotation steps.
+
+### Added (phase 3)
+- Slint UI (`crates/nestris-hs/ui/`): NES theme (palette, double frame,
+  Press Start 2P), components (panel, button, lamp, score table, stat box),
+  status bar, home screen with rotating ALL-TIME / HEUTE (or event) / LETZTE
+  lists and tabs, live screen (4x pixel board, SCORE/LINES/LEVEL/NEXT,
+  statistics, targets).
+- Board rendering (`board.rs`): NES blocks with shine pixels in the level
+  colours, NEXT piece; view models (`view.rs`) built on the core thread;
+  `UiSink` with throttled live updates (`ui.live_hz`) and dirty flags.
+- Config `ui.fullscreen`, `ui.scale_factor` (1.0); `--headless`.
+- Events table used for the "event" list; lists refresh at local midnight.
+
+### Changed
+- Phase 0 results: UI runs on X11 (winit + femtovg); KMS failed on the
+  radeon GPU. Station template reads 720x576 (half the decode CPU).
+- `time` replaced by `chrono` (local day for "HEUTE").
+- Names are displayed in capitals.
+
+### Added (phase 2)
+- SQLite store (`store/`): numbered migrations via `PRAGMA user_version`,
+  players (nickname NOCASE unique, card), games (idempotent start/end,
+  claim state, recording), check-in sessions, events, settings, sync outbox;
+  recovery after a restart (open sessions closed, pending prompts become
+  unclaimed).
+- Ingest: MQTT subscriber for the local nestris-station and the recording
+  endpoint `PUT /api/stations/<id>/games/<game_id>/ngf` with the host's
+  answers (201/200/404/409/400/413); recordings validated with `nestris-ngf`
+  and stored gzipped.
+- App core thread: station events -> store -> `hs-core` session -> effects;
+  card check-in (known card, name on card, unknown blank card), claim from
+  the list.
+- `nestris-hs sim`: simulates nestris-station (games, live, card, upload).
+- `packaging/station.highscore.toml`, `docs/DEVELOPMENT.md`; end-to-end test
+  with the real nestris-station 0.4.0 (`--replay`) passed.
+
+
+### Added
+- Phase 1: repository skeleton (Cargo workspace, GPL-3.0, docs).
+- `hs-core`: check-in/check-out state machine with game attribution and the
+  "who played?" prompt, claim rules, leaderboard ranking, PIN lockout and tap
+  gesture, sync outcome classification and backoff, nickname rule identical
+  to nestris-ltm, lenient parsers for the nestris-station MQTT payloads.
+- `nestris-hs`: configuration (TOML file < env < `--set`, unknown keys are
+  errors), `config` subcommand, logging to stderr/journald.
+- `hs-probe` + `tools/build-linux.ps1` and `docs/HARDWARETEST.de.md` for the
+  phase-0 hardware test on the target PC.
+- Docs: ARCHITECTURE, UI (screens, flows, NES style rules), SYNC (protocol
+  and the nestris-ltm 0.8.0 changes it needs).

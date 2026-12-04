@@ -1,0 +1,23 @@
+[package]
+name = "hs-probe"
+description = "Phase-0 hardware probe: Slint on KMS/touch, 10 Hz board redraw, RSS readout."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+slint = { version = "1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+] }
+
+# On the Debian station: draw straight to DRM/KMS with libinput touch,
+# no X11/Wayland/desktop. "noseat" = no libseat/seatd needed; the user must
+# be in the groups `video` and `input`.
+[target.'cfg(target_os = "linux")'.dependencies]
+slint = { version = "1", default-features = false, features = ["backend-linuxkms-noseat"] }

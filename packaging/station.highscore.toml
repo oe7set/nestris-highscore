@@ -1,0 +1,41 @@
+# /etc/nestris-station/station.toml for a HIGHSCORE STATION
+#
+# nestris-station runs unchanged next to nestris-hs on the same PC. It must
+# talk to the LOCAL broker and upload its recordings to nestris-hs, which
+# offers the same endpoint as nestris-ltm. nestris-hs forwards everything to
+# the real host itself (docs/SYNC.md). Full key list:
+# nestris-core/crates/nestris-station/packaging/station.example.toml
+
+[station]
+# Must equal [station] id in /etc/nestris-hs/config.toml.
+id = "hs-1"
+name = "Highscore 1"
+
+[capture]
+# ls -l /dev/v4l/by-id/
+device = "/dev/v4l/by-id/usb-MACROSILICON_USB_Video-video-index0"
+# 720x576 MJPEG: half the ffmpeg CPU of 1280x720 (measured on the GX-415GA:
+# 65 % instead of 128 % of one core), and what nestris-core/docs/DOWNSCALE.md
+# recommends. Check the stick supports it: v4l2-ctl --list-formats-ext -d <device>
+width = 720
+height = 576
+scale_width = 720
+scale_height = 576
+
+[rfid]
+# true if an ESP32 card reader is attached (check-in by card)
+enabled = false
+
+[mqtt]
+host = "127.0.0.1"
+port = 1883
+# The UI shows at most 10 updates/s; fewer messages = less CPU for both.
+live_max_hz = 20.0
+
+[host]
+url = "http://127.0.0.1:7992"
+# The station requires a token once host.url is set; nestris-hs ignores it
+# (localhost only). Any non-empty value works.
+token = "local"
+# Never drop an upload while nestris-hs is down (default is 48 h).
+max_age_h = 720.0
