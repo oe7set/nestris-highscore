@@ -34,6 +34,9 @@ pub struct Row {
     pub claimable: bool,
     /// A recording is stored: the row can start a replay.
     pub replay: bool,
+    /// "CHEAT" or "UNGÜLTIG" for flagged games in chronological lists
+    /// (shown in red); "" otherwise. Ranked lists never contain them.
+    pub flag: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -60,6 +63,8 @@ pub struct LiveView {
     pub drought: String,
     /// Current drought is long (no I piece for 13+ pieces): shown in red.
     pub drought_long: bool,
+    /// Cheat inputs the station has seen in this game so far.
+    pub cheats: u32,
     pub max_drought: String,
     /// Clears so far: singles, doubles, triples, tetrises.
     pub clears: [String; 4],
@@ -264,10 +269,11 @@ pub fn fmt_num(v: Option<i64>, width: usize) -> String {
 pub const MAIN_LIMIT: usize = 32;
 
 /// Title and time window of the big list: the running event over all its
-/// days, else all time.
+/// days, else all time. Always titled "ALL-TIME" (the crew's choice: the
+/// players know the event's list as the all-time list).
 pub fn main_window(store: &Store, now: Millis) -> Result<(String, Option<Millis>, Option<Millis>)> {
     Ok(match store.active_event(now)? {
-        Some(ev) => (ev.name.to_uppercase(), Some(ev.starts_at), Some(ev.ends_at)),
+        Some(ev) => ("ALL-TIME".to_string(), Some(ev.starts_at), Some(ev.ends_at)),
         None => ("ALL-TIME".to_string(), None, None),
     })
 }
@@ -304,6 +310,7 @@ pub fn lists(
                     own: player.is_some() && e.player_id.as_deref() == player,
                     claimable: false,
                     replay: false,
+                    flag: String::new(),
                 }
             })
             .collect()
@@ -342,7 +349,20 @@ fn game_row(g: Game, day_start: Millis, player: Option<&str>, claimable: bool) -
         unclaimed: g.player_id.is_none(),
         claimable,
         replay: g.ngf_path.is_some(),
+        flag: game_flag(&g).to_string(),
         game_id: g.game_id,
+    }
+}
+
+/// Why a finished game does not count: "CHEAT" (the station saw cheat
+/// inputs) before "UNGÜLTIG" (the station's validation failed), else "".
+pub fn game_flag(g: &Game) -> &'static str {
+    if g.cheated {
+        "CHEAT"
+    } else if !g.valid {
+        "UNGÜLTIG"
+    } else {
+        ""
     }
 }
 
@@ -519,6 +539,7 @@ pub fn live(l: &hs_core::payload::Live, track: Option<&GameTrack>, now: Millis) 
     LiveView {
         sent_at: now,
         drought_long: l.drought >= 13,
+        cheats: l.cheated,
         max_drought: l.max_drought.to_string(),
         clears: clears.map(|c| c.to_string()),
         pps: l.pps.map_or_else(|| "-.--".into(), |p| format!("{p:.2}")),
@@ -557,6 +578,23 @@ mod tests {
             t.lines(Some(n));
         }
         assert_eq!(t.clears, [2, 0, 2, 1], "+4, +1, +3, +3, a 19-line jump is ignored, +1");
+    }
+
+    #[test]
+    fn flags_for_cheated_and_invalid_games() {
+        let mut s = Store::open_in_memory().unwrap();
+        let now = crate::clock::now_ms();
+        let iso = crate::clock::fmt_ts(now - 1000);
+        for (id, cheated, valid) in [("c", 1, true), ("i", 0, false), ("ok", 0, true)] {
+            let raw = format!(
+                r#"{{"game_id":"{id}","started_at":"{iso}","ended_at":"{iso}","score":100,"cheated":{cheated},"valid":{valid}}}"#
+            );
+            s.game_end(&serde_json::from_str(&raw).unwrap(), &raw, now).unwrap();
+        }
+        let l = lists(&s, now, None, |_| false).unwrap();
+        let flag = |id: &str| l.recent.iter().find(|r| r.game_id == id).unwrap().flag.clone();
+        assert_eq!((flag("c"), flag("i"), flag("ok")), ("CHEAT".into(), "UNGÜLTIG".into(), String::new()));
+        assert_eq!(l.all_time.len(), 1, "flagged games stay out of the ranked lists");
     }
 
     #[test]
@@ -636,7 +674,7 @@ mod tests {
 
         s.add_event("Cup", now - 3 * day, now + day).unwrap();
         let l = lists(&s, now, None, |_| false).unwrap();
-        assert_eq!(l.main_title, "CUP");
+        assert_eq!(l.main_title, "ALL-TIME", "the title stays during an event");
         assert_eq!(titles(&l), ["000500", "000100"], "event over several days");
         assert_eq!(l.today.len(), 1, "HEUTE stays the calendar day");
     }

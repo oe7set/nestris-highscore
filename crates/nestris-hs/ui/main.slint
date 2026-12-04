@@ -286,6 +286,8 @@ component LiveScreen inherits HorizontalLayout {
     in property <string> burn;
     in property <string> drought;
     in property <bool> drought-long;
+    // Cheat inputs the station saw in this game (red warning when > 0).
+    in property <int> cheats;
     in property <string> max-drought;
     in property <string> singles;
     in property <string> doubles;
@@ -461,6 +463,31 @@ component LiveScreen inherits HorizontalLayout {
             }
         }
 
+        // The station saw the Select score cheat: this game will not count.
+        if root.cheats > 0: Rectangle {
+            height: 96px;
+            background: Nes.black;
+            border-width: Nes.frame;
+            border-color: Nes.red;
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: "CHEAT ERKANNT";
+                    color: Nes.red;
+                    font-size: Nes.big;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "ANZAHL: " + root.cheats + "  ZÄHLT NICHT";
+                    color: Nes.red;
+                    font-size: Nes.small;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
         if root.show-board: NesPanel {
             title: "STATISTIK";
             for item in [
@@ -566,6 +593,7 @@ export component MainWindow inherits Window {
     in property <string> live-burn;
     in property <string> live-drought;
     in property <bool> live-drought-long;
+    in property <int> live-cheats;
     in property <string> live-max-drought;
     in property <[string]> live-clears: ["0", "0", "0", "0"];
     in property <string> live-pps;
@@ -942,6 +970,7 @@ export component MainWindow inherits Window {
             burn: root.live-burn;
             drought: root.live-drought;
             drought-long: root.live-drought-long;
+            cheats: root.live-cheats;
             max-drought: root.live-max-drought;
             singles: root.live-clears[0];
             doubles: root.live-clears[1];

@@ -149,6 +149,9 @@ pub struct Live {
     /// attract-mode demo; such games never produce events.
     #[serde(default)]
     pub demo: Option<String>,
+    /// Cheat inputs seen in this game so far (running total).
+    #[serde(default)]
+    pub cheated: u32,
     /// Time from reading the frame off the capture to this message (ms).
     #[serde(default)]
     pub frame_age_ms: Option<f64>,

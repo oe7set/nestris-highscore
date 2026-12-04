@@ -20,6 +20,8 @@ pub struct SimOpts {
     pub seconds: u32,
     /// `UID` or `UID:NAME` to simulate a card on the reader.
     pub card: Option<String>,
+    /// Report a Select score cheat halfway through each game.
+    pub cheat: bool,
 }
 
 pub fn run(cfg: &Config, opts: &SimOpts) -> Result<()> {
@@ -81,7 +83,8 @@ pub fn run(cfg: &Config, opts: &SimOpts) -> Result<()> {
                 "live",
                 json!({"game_id":game_id,"game_state":"in_game","score":score,"lines":lines,
                 "level":start_level + lines / 10,"next_piece":next,
-                "burn":0,"drought":t % 13,"max_drought":12,"pieces":t / 3,"playfield":rows}),
+                "burn":0,"drought":t % 13,"max_drought":12,"pieces":t / 3,"playfield":rows,
+                "cheated":u32::from(opts.cheat && t >= ticks / 2)}),
                 false,
             )?;
             std::thread::sleep(Duration::from_millis(100));
@@ -94,7 +97,7 @@ pub fn run(cfg: &Config, opts: &SimOpts) -> Result<()> {
             "end_reason":"game_over","start_level":start_level,"end_level":start_level + lines / 10,
             "score":score,"lines":lines,"clears":{"single":1,"double":1,"triple":0,"tetris":lines / 8},
             "tetris_rate":0.7,"burn":4,"max_drought":12,"pieces":ticks / 3,"pps":0.9,
-            "cheated":0,"cheat_points":0,"valid":true,"validation":{"issues":[],"metrics":{}}}),
+            "cheated":u32::from(opts.cheat),"cheat_points":if opts.cheat { 10_000 } else { 0 },"valid":true,"validation":{"issues":[],"metrics":{}}}),
             false,
         )?;
         println!("  ended: score {score}, lines {lines}");

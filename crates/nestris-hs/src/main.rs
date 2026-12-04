@@ -69,6 +69,9 @@ enum Cmd {
         /// Simulate a card on the reader: `UID` or `UID:NAME`.
         #[arg(long)]
         card: Option<String>,
+        /// Report a Select score cheat halfway through each game.
+        #[arg(long)]
+        cheat: bool,
     },
     /// Forgotten PIN: remove it; the next 5 taps on the logo ask for a new one.
     PinReset,
@@ -94,7 +97,9 @@ fn main() -> Result<()> {
             print!("{}", toml::to_string_pretty(&cfg)?);
             Ok(())
         }
-        Cmd::Sim { games, seconds, card } => sim::run(&cfg, &sim::SimOpts { games, seconds, card }),
+        Cmd::Sim { games, seconds, card, cheat } => {
+            sim::run(&cfg, &sim::SimOpts { games, seconds, card, cheat })
+        }
         Cmd::Run => run(cfg, cli.headless),
         Cmd::PinReset => {
             let mut store =

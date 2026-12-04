@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added (cheats)
+- Cheated and invalid games are marked in LETZTE SPIELE, on the player
+  page and in the settings menu's game list: score in red with "CHEAT" or
+  "UNGÜLTIG" (they were already left out of the ranked lists).
+- Live view: as soon as the station reports the Select score cheat, a red
+  "CHEAT ERKANNT" box shows the count ("ZÄHLT NICHT").
+- `nestris-hs sim --cheat` reports a cheat halfway through each game.
+
+### Changed
+- The big list is always titled ALL-TIME, also while an event runs (its
+  content is still the event's games over all its days).
+
 ### Changed (check-in)
 - While nobody is checked in, filled white arrows blink left and right of
   CHECK-IN like the menu cursor in NES Tetris (frame and text stay gold).

@@ -226,6 +226,7 @@ fn rows(rows: Vec<Row>) -> ModelRc<ScoreRow> {
             unclaimed: r.unclaimed,
             claimable: r.claimable,
             replay: r.replay,
+            flag: r.flag.into(),
         })
         .collect();
     ModelRc::new(VecModel::from(v))
@@ -251,6 +252,7 @@ fn apply(ui: &MainWindow, update: UiUpdate) {
             ui.set_live_burn(v.burn.into());
             ui.set_live_drought(v.drought.into());
             ui.set_live_drought_long(v.drought_long);
+            ui.set_live_cheats(v.cheats as i32);
             ui.set_live_max_drought(v.max_drought.into());
             let clears: Vec<slint::SharedString> = v.clears.into_iter().map(Into::into).collect();
             ui.set_live_clears(slint::ModelRc::new(slint::VecModel::from(clears)));
