@@ -1,7 +1,8 @@
 # Sync protocol: highscore station ⇄ nestris-ltm
 
-Status: **design** (implementation in phases 7 and 8). Host endpoints marked
-*new* need nestris-ltm 0.8.0.
+Status: host side **implemented** (phase 7, nestris-ltm 0.8.0,
+`api/routes_station_sync.py`, tests `tests/test_station_sync_db.py`);
+station worker: phase 8.
 
 ## Principles
 
@@ -24,10 +25,10 @@ Status: **design** (implementation in phases 7 and 8). Host endpoints marked
 
 | Method | Path | Status | Purpose |
 |---|---|---|---|
-| GET | `/api/stations/{station}/ping` | *new* | Reachable? Token valid? Host version. |
-| GET | `/api/stations/{station}/players?since=<iso>` | *new* | Players changed since the cursor: `id, nickname, updated_at, deleted`. |
-| POST | `/api/stations/{station}/players` | *new* | `{nickname}` → get-or-create, returns `{id, nickname}`. |
-| PUT | `/api/stations/{station}/games/{game_id}` | *new* | Body: the station's `game_end` JSON (schema 1) plus `"nickname"` (or null). Upserts start + end via the host's spool. |
+| GET | `/api/stations/{station}/ping` | 0.8.0 | Reachable? Token valid? Host version. |
+| GET | `/api/stations/{station}/players?since=<iso>` | 0.8.0 | Players changed since the cursor: `id, nickname, updated_at, deleted`. |
+| POST | `/api/stations/{station}/players` | 0.8.0 | `{nickname}` → get-or-create, returns `{id, nickname}`. |
+| PUT | `/api/stations/{station}/games/{game_id}` | 0.8.0 | Body: the station's `game_end` JSON (schema 1) plus `"nickname"` (or null) and `"deleted": true` for a deleted game. 202 once spooled; 422 bad body or `game_id`/`station` not matching the URL. |
 | PUT | `/api/stations/{station}/games/{game_id}/ngf` | exists | Recording upload (`X-NGF-SHA256`), 201/200, 404 = game unknown yet. |
 
 Answers are mapped by `hs-core::sync::classify`: 2xx done; network error,
@@ -39,8 +40,11 @@ for the crew (PIN menu shows it, "erneut versuchen" button).
 
 Deleting games or players in the PIN menu is a soft delete (`deleted_at`)
 and marks the row `dirty`; the highscore reset deletes every game the same
-way. The sync worker must forward these as deletions (a `deleted` flag on
-the game PUT, a player tombstone), not skip them, so the host's lists match.
+way. The worker forwards a deleted game as the game PUT with
+`"deleted": true` (the host deletes it unless the crew edited it there).
+Deleted **players** are not deleted on the host: there a player may carry
+registration data and games from other stations. Their games are pushed
+(deleted or reassigned) and the player stays a local tombstone.
 Crew reassignments (`assign`, `unassign`, merge, rename) mark rows `dirty`
 too and are pushed like any other change.
 
@@ -55,11 +59,25 @@ too and are pushed like any other change.
 3. Push local players without `host_player_id` (get-or-create).
 4. Push games in `ended_at` order, then their recordings.
 
-## Changes needed in nestris-ltm (0.8.0)
+### Answers in detail
+
+- `ping`: `{ok, station, version, time}`; also registers the station.
+- `players`: `{players: [{id, nickname, updated_at, deleted}], cursor}`,
+  oldest change first; pass `cursor` as the next `since` (`since` absent =
+  all players).
+- `POST players`: `{id, nickname, updated_at, deleted, created}`; the host's
+  spelling of the nickname wins (`ANNA` → `Anna`). 422 for a nickname that
+  breaks the rule.
+- Game PUT: the player is resolved by nickname (auto-created if unknown).
+  It **replaces** the stored player unless the game `is_edited` on the host.
+  `deleted` removes a game of this station that is not `is_edited`; a
+  missing game is fine. Never closes the station's live game.
+
+## Changes made in nestris-ltm (0.8.0)
 
 New router `api/routes_station_sync.py` (scope `stations`) plus:
 
-- `players.updated_at` (Alembic migration) for the pull cursor, if missing.
+- `players.updated_at` already existed (no migration needed).
 - Game PUT goes through the existing spool and `services/games.py`
   (`record_game_start` + `record_game_end`, `source="station"`), with:
   - the player resolved from `nickname` (`find_by_nickname` / auto-create);
