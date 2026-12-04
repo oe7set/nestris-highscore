@@ -3,7 +3,7 @@
 // which player, is the name free) are made in Rust (src/app.rs, src/ui.rs).
 
 import { Nes } from "theme.slint";
-import { NesPanel, NesButton, StatBox } from "components.slint";
+import { NesPanel, NesButton, StatBox, ScoreTable, ScoreRow } from "components.slint";
 
 // One entry of the picker (filled from Rust, view.rs `PlayerRow`).
 export struct PlayerItem {
@@ -406,6 +406,258 @@ export component GameOverScreen inherits Rectangle {
                 clicked => {
                     root.close();
                 }
+            }
+        }
+    }
+}
+
+// Player page: personal bests and the last 10 games; a game with a
+// recording (">") starts its replay.
+export component PlayerScreen inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> games;
+    in property <string> best-score;
+    in property <string> max-lines;
+    in property <string> max-level;
+    in property <[ScoreRow]> rows;
+    callback open-replay(string /* game id */);
+    callback back();
+
+    padding: 24px;
+    padding-top: 32px;
+    spacing: 32px;
+
+    VerticalLayout {
+        width: 380px;
+        spacing: 24px;
+        NesPanel {
+            title: "SPIELER";
+            Text {
+                text: root.name;
+                color: Nes.green;
+                font-size: Nes.big;
+                overflow: elide;
+            }
+        }
+
+        StatBox {
+            label: "BESTER SCORE";
+            value: root.best-score;
+            value-color: Nes.gold;
+        }
+
+        HorizontalLayout {
+            spacing: 24px;
+            StatBox {
+                label: "LINES";
+                value: root.max-lines;
+            }
+
+            StatBox {
+                label: "LEVEL";
+                value: root.max-level;
+            }
+        }
+
+        StatBox {
+            label: "SPIELE";
+            value: root.games;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        NesButton {
+            height: 72px;
+            text: "ZURÜCK";
+            font-size: Nes.small;
+            clicked => {
+                root.back();
+            }
+        }
+    }
+
+    NesPanel {
+        horizontal-stretch: 1;
+        title: "LETZTE SPIELE";
+        ScoreTable {
+            rows: root.rows;
+            show-rank: false;
+            show-when: true;
+            show-replay: true;
+            row-clicked(r) => {
+                if r.replay {
+                    root.open-replay(r.game-id);
+                }
+            }
+        }
+    }
+}
+
+// NGF board replay with play/pause, speed and a scrubber.
+export component ReplayScreen inherits HorizontalLayout {
+    in property <string> title;
+    in property <image> board;
+    in property <image> next;
+    in property <string> score;
+    in property <string> lines;
+    in property <string> level;
+    in property <string> time;
+    in property <float> frac;
+    in property <bool> playing;
+    in property <int> speed: 1;
+    callback toggle();
+    callback set-speed(int);
+    // Position in per mille (0..1000).
+    callback seek(int);
+    callback back();
+
+    padding: 24px;
+    spacing: 32px;
+
+    NesPanel {
+        width: 320px + 2 * 12px;
+        inner-padding: 12px;
+        Image {
+            width: 320px;
+            height: 640px;
+            source: root.board;
+            image-rendering: pixelated;
+        }
+    }
+
+    VerticalLayout {
+        width: 300px;
+        spacing: 24px;
+        StatBox {
+            label: "SCORE";
+            value: root.score;
+        }
+
+        StatBox {
+            label: "LINES";
+            value: root.lines;
+        }
+
+        StatBox {
+            label: "LEVEL";
+            value: root.level;
+        }
+
+        NesPanel {
+            title: "NEXT";
+            inner-padding: 24px;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 128px;
+                    height: 64px;
+                    source: root.next;
+                    image-rendering: pixelated;
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 24px;
+        NesPanel {
+            title: "REPLAY";
+            Text {
+                text: root.title;
+                color: Nes.white;
+                font-size: Nes.small;
+                overflow: elide;
+            }
+        }
+
+        NesButton {
+            height: 96px;
+            text: root.playing ? "PAUSE" : "PLAY";
+            font-size: Nes.big;
+            accent: Nes.gold;
+            clicked => {
+                root.toggle();
+            }
+        }
+
+        HorizontalLayout {
+            height: 72px;
+            spacing: 12px;
+            for s in [1, 2, 4, 8]: Rectangle {
+                horizontal-stretch: 1;
+                background: root.speed == s ? Nes.white : Nes.black;
+                border-width: Nes.frame;
+                border-color: Nes.white;
+                Text {
+                    text: s + "X";
+                    color: root.speed == s ? Nes.black : Nes.white;
+                    font-size: Nes.text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.set-speed(s);
+                    }
+                }
+            }
+        }
+
+        // Scrubber: tap or drag to jump.
+        bar := Rectangle {
+            height: 56px;
+            border-width: Nes.frame;
+            border-color: Nes.blue;
+            Rectangle {
+                x: Nes.frame + 4px;
+                y: Nes.frame + 4px;
+                width: (bar.width - 2 * (Nes.frame + 4px)) * root.frac;
+                height: bar.height - 2 * (Nes.frame + 4px);
+                background: Nes.blue;
+            }
+
+            touch := TouchArea {
+                function seek-here() {
+                    root.seek(Math.round(Math.clamp(self.mouse-x / bar.width, 0, 1) * 1000));
+                }
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down {
+                        self.seek-here();
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        self.seek-here();
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.time;
+            color: Nes.white;
+            font-size: Nes.text;
+            horizontal-alignment: right;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        NesButton {
+            height: 72px;
+            text: "ZURÜCK";
+            font-size: Nes.small;
+            clicked => {
+                root.back();
             }
         }
     }

@@ -15,6 +15,7 @@ mod board;
 mod clock;
 mod config;
 mod ingest;
+mod replay;
 mod sim;
 mod store;
 mod ui;

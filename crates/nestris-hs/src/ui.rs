@@ -81,6 +81,18 @@ pub fn create(cfg: &UiCfg, station_name: &str, store: Shared, tx: Sender<AppMsg>
     let s = send.clone();
     ui.on_check_out(move || s(UiCmd::CheckOut));
     let s = send.clone();
+    ui.on_open_game(move |id| s(UiCmd::OpenGame { game_id: id.to_string() }));
+    let s = send.clone();
+    ui.on_open_replay(move |id| s(UiCmd::ReplayOpen { game_id: id.to_string() }));
+    let s = send.clone();
+    ui.on_replay_toggle(move || s(UiCmd::ReplayToggle));
+    let s = send.clone();
+    ui.on_replay_speed(move |sp| s(UiCmd::ReplaySpeed(sp.max(1) as u32)));
+    let s = send.clone();
+    ui.on_replay_seek(move |pm| s(UiCmd::ReplaySeek(pm.clamp(0, 1000) as u16)));
+    let s = send.clone();
+    ui.on_replay_close(move || s(UiCmd::ReplayClose));
+    let s = send.clone();
     ui.on_load_players(move |filter, page| {
         s(UiCmd::Players { filter: filter.to_string(), page: page.max(0) as usize })
     });
@@ -112,7 +124,6 @@ pub fn create(cfg: &UiCfg, station_name: &str, store: Shared, tx: Sender<AppMsg>
         e.into()
     });
     ui.on_logo_tapped(|| tracing::debug!("logo tapped"));
-    ui.on_row_clicked(|row| tracing::debug!(game_id = %row.game_id, "row tapped (player page: phase 5)"));
     Ok(ui)
 }
 
@@ -152,6 +163,7 @@ fn rows(rows: Vec<Row>) -> ModelRc<ScoreRow> {
             own: r.own,
             unclaimed: r.unclaimed,
             claimable: r.claimable,
+            replay: r.replay,
         })
         .collect();
     ModelRc::new(VecModel::from(v))
@@ -188,6 +200,39 @@ fn apply(ui: &MainWindow, update: UiUpdate) {
             ui.set_host_warn(s.host_warn);
         }
         UiUpdate::Session(s) => ui.set_player(s.player.unwrap_or_default().into()),
+        UiUpdate::PlayerPage(p) => {
+            ui.set_pp_name(p.name.into());
+            ui.set_pp_games(p.games.into());
+            ui.set_pp_best(p.best_score.into());
+            ui.set_pp_lines(p.max_lines.into());
+            ui.set_pp_level(p.max_level.into());
+            ui.set_pp_rows(rows(p.rows));
+            ui.set_view("player".into());
+            ui.set_view_idle(0);
+        }
+        UiUpdate::Replay(Some(v)) => {
+            let v = *v;
+            ui.set_rp_title(v.title.into());
+            ui.set_rp_board(img(v.board));
+            ui.set_rp_next(img(v.next));
+            ui.set_rp_score(v.score.into());
+            ui.set_rp_lines(v.lines.into());
+            ui.set_rp_level(v.level.into());
+            ui.set_rp_time(v.time.into());
+            ui.set_rp_frac(v.frac);
+            ui.set_rp_playing(v.playing);
+            ui.set_rp_speed(v.speed as i32);
+            if ui.get_view() != "replay" {
+                ui.set_replay_from_player(ui.get_view() == "player");
+                ui.set_view("replay".into());
+                ui.set_view_idle(0);
+            }
+        }
+        UiUpdate::Replay(None) => {
+            if ui.get_view() == "replay" {
+                ui.set_view(if ui.get_replay_from_player() { "player" } else { "" }.into());
+            }
+        }
         UiUpdate::Players(p) => {
             let items: Vec<PlayerItem> =
                 p.rows.into_iter().map(|r| PlayerItem { id: r.id.into(), name: r.name.into() }).collect();

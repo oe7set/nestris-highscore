@@ -32,6 +32,8 @@ pub struct Row {
     /// No player yet (claimable while `claimable`).
     pub unclaimed: bool,
     pub claimable: bool,
+    /// A recording is stored: the row can start a replay.
+    pub replay: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -82,6 +84,35 @@ pub struct PlayerRow {
     pub name: String,
 }
 
+/// The player page: personal bests and the last games.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerPageView {
+    pub name: String,
+    pub games: String,
+    pub best_score: String,
+    pub max_lines: String,
+    pub max_level: String,
+    pub rows: Vec<Row>,
+}
+
+/// One rendered replay frame plus the player controls' state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayView {
+    pub game_id: String,
+    pub title: String,
+    pub board: Rgba,
+    pub next: Rgba,
+    pub score: String,
+    pub lines: String,
+    pub level: String,
+    /// "MM:SS / MM:SS"
+    pub time: String,
+    /// Position 0..1 for the scrubber.
+    pub frac: f32,
+    pub playing: bool,
+    pub speed: u32,
+}
+
 /// One page of the picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayersView {
@@ -120,6 +151,10 @@ pub struct PromptView {
 /// One update for the UI.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiUpdate {
+    PlayerPage(PlayerPageView),
+    /// A replay frame, or `None` when the replay was closed by the core
+    /// (a new game started, the file is missing).
+    Replay(Option<Box<ReplayView>>),
     /// Players for the picker (current filter and page).
     Players(PlayersView),
     GameOver(GameOverView),
@@ -201,6 +236,7 @@ pub fn lists(
                     game_id: e.game_id.clone(),
                     own: player.is_some() && e.player_id.as_deref() == player,
                     claimable: false,
+                    replay: false,
                 }
             })
             .collect()
@@ -210,19 +246,8 @@ pub fn lists(
         .recent_games(10)?
         .into_iter()
         .map(|g| {
-            let ended = g.ended_at.unwrap_or(g.started_at);
-            Row {
-                rank: String::new(),
-                name: g.nickname.as_deref().map_or_else(|| NO_NAME.into(), display_name),
-                score: fmt_score(g.score),
-                lines: fmt_num(g.lines, 3),
-                level: fmt_num(g.end_level, 2),
-                when: if ended >= day_start { local_hm(ended) } else { local_dm_hm(ended) },
-                own: player.is_some() && g.player_id.as_deref() == player,
-                unclaimed: g.player_id.is_none(),
-                claimable: g.player_id.is_none() && claim_window_open(&g),
-                game_id: g.game_id,
-            }
+            let claimable = g.player_id.is_none() && claim_window_open(&g);
+            game_row(g, day_start, player, claimable)
         })
         .collect();
 
@@ -234,6 +259,47 @@ pub fn lists(
         recent,
         games_today,
     })
+}
+
+/// A row for a game in chronological lists (recent games, player page).
+fn game_row(g: Game, day_start: Millis, player: Option<&str>, claimable: bool) -> Row {
+    let ended = g.ended_at.unwrap_or(g.started_at);
+    Row {
+        rank: String::new(),
+        name: g.nickname.as_deref().map_or_else(|| NO_NAME.into(), display_name),
+        score: fmt_score(g.score),
+        lines: fmt_num(g.lines, 3),
+        level: fmt_num(g.end_level, 2),
+        when: if ended >= day_start { local_hm(ended) } else { local_dm_hm(ended) },
+        own: player.is_some() && g.player_id.as_deref() == player,
+        unclaimed: g.player_id.is_none(),
+        claimable,
+        replay: g.ngf_path.is_some(),
+        game_id: g.game_id,
+    }
+}
+
+/// Player page for `player_id` (`None` if the player is gone).
+pub fn player_page(store: &Store, player_id: &str, now: Millis) -> Result<Option<PlayerPageView>> {
+    let Some(p) = store.player(player_id)? else { return Ok(None) };
+    let sum = store.player_summary(player_id)?;
+    let day_start = local_day(now).0;
+    let rows =
+        store.player_games(player_id, 10)?.into_iter().map(|g| game_row(g, day_start, None, false)).collect();
+    Ok(Some(PlayerPageView {
+        name: display_name(&p.nickname),
+        games: sum.games.to_string(),
+        best_score: fmt_score(sum.best_score),
+        max_lines: fmt_num(sum.max_lines, 3),
+        max_level: fmt_num(sum.max_level, 2),
+        rows,
+    }))
+}
+
+/// Title line of a replay: name and local start time.
+pub fn replay_title(g: &Game) -> String {
+    let name = g.nickname.as_deref().map_or_else(|| NO_NAME.into(), display_name);
+    format!("{name}  {}", local_dm_hm(g.started_at))
 }
 
 /// Result card for a finished game that has a player.

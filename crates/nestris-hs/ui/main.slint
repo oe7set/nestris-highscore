@@ -1,14 +1,14 @@
 // Main window of the highscore station (1366x768 touch panel).
 // Screens, highest priority first: picker / keyboard (check-in, "who
 // played?", claim), game-over card, live (game running), home (rotating
-// lists). Replay and settings follow in phases 5-6.
+// lists), with replay and player page above home. Settings: phase 6.
 // All data is pushed from Rust (src/ui.rs); the UI only displays and
 // reports touches.
 
 import "../assets/fonts/PressStart2P-Regular.ttf";
 import { Nes } from "theme.slint";
 import { NesPanel, NesButton, Lamp, ScoreTable, ScoreRow, StatBox } from "components.slint";
-import { PlayerItem, PickerScreen, KeyboardScreen, GameOverScreen } from "screens.slint";
+import { PlayerItem, PickerScreen, KeyboardScreen, GameOverScreen, PlayerScreen, ReplayScreen } from "screens.slint";
 
 export { ScoreRow, PlayerItem }
 
@@ -468,10 +468,37 @@ export component MainWindow inherits Window {
     in property <string> go-rank-all;
     in property <int> game-over-s: 15;
 
+    // Player page / replay. `view`: "" home, "player", "replay".
+    in-out property <string> view;
+    in-out property <bool> replay-from-player;
+    in-out property <int> view-idle;
+    in property <string> pp-name;
+    in property <string> pp-games;
+    in property <string> pp-best;
+    in property <string> pp-lines;
+    in property <string> pp-level;
+    in property <[ScoreRow]> pp-rows;
+    in property <string> rp-title;
+    in property <image> rp-board;
+    in property <image> rp-next;
+    in property <string> rp-score;
+    in property <string> rp-lines;
+    in property <string> rp-level;
+    in property <string> rp-time;
+    in property <float> rp-frac;
+    in property <bool> rp-playing;
+    in property <int> rp-speed: 1;
+
     // ---- touches to Rust
     callback check-out();
     callback logo-tapped();
-    callback row-clicked(ScoreRow);
+    // A list row: player page (or replay for a game without player).
+    callback open-game(string /* game id */);
+    callback open-replay(string /* game id */);
+    callback replay-toggle();
+    callback replay-speed(int);
+    callback replay-seek(int /* per mille */);
+    callback replay-close();
     callback load-players(string /* filter */, int /* page */);
     // Rust reads `mode` / `mode-game-id` to know what the pick is for.
     callback pick(string /* player id */);
@@ -518,6 +545,32 @@ export component MainWindow inherits Window {
             }
             if root.mode != "answer" && root.idle >= 60 {
                 root.close-picker();
+            }
+        }
+    }
+
+    public function close-view() {
+        if root.view == "replay" {
+            root.replay-close();
+            root.view = root.replay-from-player ? "player" : "";
+        } else {
+            root.view = "";
+        }
+        root.view-idle = 0;
+    }
+
+    // Back to the lists after 60 s without a touch (a running replay stays).
+    Timer {
+        interval: 1s;
+        running: root.view != "";
+        triggered => {
+            root.view-idle += 1;
+            if root.view-idle >= 60 && !(root.view == "replay" && root.rp-playing) {
+                if root.view == "replay" {
+                    root.replay-close();
+                }
+                root.view = "";
+                root.view-idle = 0;
             }
         }
     }
@@ -618,7 +671,53 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.mode == "" && !root.game-over-active && !root.live-active: HomeScreen {
+        if root.mode == "" && !root.game-over-active && !root.live-active && root.view == "replay": ReplayScreen {
+            vertical-stretch: 1;
+            title: root.rp-title;
+            board: root.rp-board;
+            next: root.rp-next;
+            score: root.rp-score;
+            lines: root.rp-lines;
+            level: root.rp-level;
+            time: root.rp-time;
+            frac: root.rp-frac;
+            playing: root.rp-playing;
+            speed: root.rp-speed;
+            toggle => {
+                root.view-idle = 0;
+                root.replay-toggle();
+            }
+            set-speed(sp) => {
+                root.view-idle = 0;
+                root.replay-speed(sp);
+            }
+            seek(pm) => {
+                root.view-idle = 0;
+                root.replay-seek(pm);
+            }
+            back => {
+                root.close-view();
+            }
+        }
+
+        if root.mode == "" && !root.game-over-active && !root.live-active && root.view == "player": PlayerScreen {
+            vertical-stretch: 1;
+            name: root.pp-name;
+            games: root.pp-games;
+            best-score: root.pp-best;
+            max-lines: root.pp-lines;
+            max-level: root.pp-level;
+            rows: root.pp-rows;
+            open-replay(id) => {
+                root.view-idle = 0;
+                root.open-replay(id);
+            }
+            back => {
+                root.close-view();
+            }
+        }
+
+        if root.mode == "" && !root.game-over-active && !root.live-active && root.view == "": HomeScreen {
             vertical-stretch: 1;
             all-time: root.all-time;
             today: root.today;
@@ -638,7 +737,7 @@ export component MainWindow inherits Window {
                 if r.claimable {
                     root.open-picker("claim", r.game-id);
                 } else {
-                    root.row-clicked(r);
+                    root.open-game(r.game-id);
                 }
             }
         }

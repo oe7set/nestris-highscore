@@ -23,6 +23,7 @@ use hs_core::{Millis, PlayerId};
 
 use crate::clock::{local_day, now_ms};
 use crate::ingest::StationMsg;
+use crate::replay::Replay;
 use crate::store::Shared;
 use crate::view::{self, SessionView, StatusView, UiSink, UiUpdate};
 
@@ -52,6 +53,19 @@ pub enum UiCmd {
         player_id: PlayerId,
         purpose: Purpose,
     },
+    /// A row was tapped: player page of the game's player, or straight to
+    /// the replay for a game without player.
+    OpenGame {
+        game_id: String,
+    },
+    ReplayOpen {
+        game_id: String,
+    },
+    ReplayToggle,
+    ReplaySpeed(u32),
+    /// Jump to a position in per mille of the game (0..=1000).
+    ReplaySeek(u16),
+    ReplayClose,
     /// "NEUER SPIELER" → OK. A blank card on the reader is linked to it.
     CreatePlayer {
         nickname: String,
@@ -109,6 +123,8 @@ pub struct Core {
     day_start: Millis,
     /// Finished game that just got its player: show the result card.
     game_over: Option<String>,
+    replay: Option<Replay>,
+    last_replay_push: Millis,
     /// Card currently on the reader (from the `player` topic).
     card: Option<String>,
     /// A card nobody is known by (no name on it): the UI offers to register.
@@ -138,6 +154,8 @@ impl Core {
             live_shown: false,
             day_start: 0,
             game_over: None,
+            replay: None,
+            last_replay_push: 0,
             card: None,
             unknown_card: None,
             live: None,
@@ -178,7 +196,13 @@ impl Core {
 
     /// When the core must run again for a throttled live frame.
     pub fn next_live_due(&self) -> Option<Millis> {
-        self.dirty.live.then_some(self.last_live_push + self.live_interval_ms)
+        let live = self.dirty.live.then_some(self.last_live_push + self.live_interval_ms);
+        let replay = self
+            .replay
+            .as_ref()
+            .filter(|r| r.needs_frame())
+            .map(|_| self.last_replay_push + self.live_interval_ms);
+        live.into_iter().chain(replay).min()
     }
 
     /// Send everything that changed to the UI.
@@ -202,6 +226,17 @@ impl Core {
                 )
             })?;
             self.sink.update(UiUpdate::Lists(lists));
+        }
+        if let Some(r) = self.replay.as_mut()
+            && r.needs_frame()
+            && now >= self.last_replay_push + self.live_interval_ms
+        {
+            // Counted even when the frame did not change, so a slow game
+            // does not make the loop spin.
+            self.last_replay_push = now;
+            if let Some(v) = r.frame(now) {
+                self.sink.update(UiUpdate::Replay(Some(Box::new(v))));
+            }
         }
         if self.dirty.prompt {
             self.dirty.prompt = false;
@@ -279,6 +314,10 @@ impl Core {
             }
             StationMsg::GameStart(start) => {
                 tracing::info!(game_id = %start.game_id, "game started");
+                // A started game always wins over an open replay.
+                if self.replay.take().is_some() {
+                    self.sink.update(UiUpdate::Replay(None));
+                }
                 self.store.lock().game_start(&start, now)?;
                 self.feed(now, Input::GameStarted { game_id: start.game_id })?;
             }
@@ -370,6 +409,60 @@ impl Core {
                 Ok(())
             }
             UiCmd::Pick { player_id, purpose } => self.pick(now, player_id, purpose),
+            UiCmd::OpenGame { game_id } => {
+                let game = self.store.lock().game(&game_id)?;
+                match game.and_then(|g| g.player_id) {
+                    Some(player_id) => {
+                        if let Some(v) = view::player_page(&self.store.lock(), &player_id, now)? {
+                            self.sink.update(UiUpdate::PlayerPage(v));
+                        }
+                        Ok(())
+                    }
+                    None => self.ui(now, UiCmd::ReplayOpen { game_id }),
+                }
+            }
+            UiCmd::ReplayOpen { game_id } => {
+                if self.session.running().is_some() {
+                    tracing::info!("replay refused: a game is running");
+                    return Ok(());
+                }
+                let Some(g) = self.store.lock().game(&game_id)? else { return Ok(()) };
+                let Some(path) = g.ngf_path.as_deref() else {
+                    tracing::info!(%game_id, "no recording for this game");
+                    return Ok(());
+                };
+                match Replay::load(std::path::Path::new(path), &game_id, view::replay_title(&g), now) {
+                    Ok(r) => {
+                        tracing::info!(%game_id, "replay opened");
+                        self.replay = Some(r);
+                        self.last_replay_push = now - self.live_interval_ms; // first frame right away
+                    }
+                    Err(e) => tracing::warn!(%game_id, error = %format!("{e:#}"), "replay failed"),
+                }
+                Ok(())
+            }
+            UiCmd::ReplayToggle => {
+                if let Some(r) = self.replay.as_mut() {
+                    r.toggle(now);
+                }
+                Ok(())
+            }
+            UiCmd::ReplaySpeed(s) => {
+                if let Some(r) = self.replay.as_mut() {
+                    r.set_speed(now, s);
+                }
+                Ok(())
+            }
+            UiCmd::ReplaySeek(f) => {
+                if let Some(r) = self.replay.as_mut() {
+                    r.seek(now, f32::from(f) / 1000.0);
+                }
+                Ok(())
+            }
+            UiCmd::ReplayClose => {
+                self.replay = None;
+                Ok(())
+            }
             UiCmd::CreatePlayer { nickname, purpose } => {
                 // Only a check-in links the blank card on the reader: a prompt
                 // answer may come from someone else than the card holder.
@@ -721,5 +814,46 @@ mod tests {
         // Taking the card away checks out again.
         c.handle(2, msg("player", r#"{"present":false,"rfid":"ok"}"#)).unwrap();
         assert!(c.session().checked_in().is_none());
+    }
+
+    #[test]
+    fn player_page_replay_and_game_start_closes_it() {
+        let rec = Recorder::default();
+        let mut c = core_with(rec.clone());
+        let anna = c.store.lock().create_player("Anna", None, 0).unwrap().unwrap();
+        c.handle(0, AppMsg::Ui(UiCmd::CheckIn { player_id: anna.id })).unwrap();
+        c.handle(1, start("g1")).unwrap();
+        c.handle(2, end("g1", 700)).unwrap();
+
+        // A recording: 2 s, one frame per 100 ms.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("g1.ngf");
+        let mut bytes = Vec::new();
+        for i in 0..=20u32 {
+            let f = nestris_ngf::NgfFrame { ctime_ms: i * 100, score: Some(i), ..Default::default() };
+            nestris_ngf::encode_v3(&f, &mut bytes);
+        }
+        std::fs::write(&path, bytes).unwrap();
+        c.store.lock().attach_ngf("g1", path.to_str().unwrap(), "aa", 21).unwrap();
+        drain(&rec);
+
+        c.handle(10, AppMsg::Ui(UiCmd::OpenGame { game_id: "g1".into() })).unwrap();
+        let ups = drain(&rec);
+        let page = ups.iter().find_map(|u| match u {
+            UiUpdate::PlayerPage(p) => Some(p.clone()),
+            _ => None,
+        });
+        let page = page.expect("player page");
+        assert_eq!((page.name.as_str(), page.best_score.as_str()), ("ANNA", "000700"));
+        assert!(page.rows[0].replay);
+
+        c.handle(20, AppMsg::Ui(UiCmd::ReplayOpen { game_id: "g1".into() })).unwrap();
+        c.publish(20).unwrap();
+        assert!(drain(&rec).iter().any(|u| matches!(u, UiUpdate::Replay(Some(_)))));
+        assert!(c.next_live_due().is_some(), "playing replay wakes the loop");
+
+        c.handle(30, start("g2")).unwrap();
+        assert!(drain(&rec).contains(&UiUpdate::Replay(None)));
+        assert!(c.replay.is_none());
     }
 }

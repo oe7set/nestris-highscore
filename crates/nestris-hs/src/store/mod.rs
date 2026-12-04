@@ -66,6 +66,15 @@ pub struct Game {
     pub ngf_sha256: Option<String>,
 }
 
+/// Personal bests for the player page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PlayerSummary {
+    pub games: i64,
+    pub best_score: Option<i64>,
+    pub max_lines: Option<i64>,
+    pub max_level: Option<i64>,
+}
+
 /// A named time window for the "event" list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
@@ -448,6 +457,38 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// A player's finished games, newest first.
+    pub fn player_games(&self, player_id: &str, limit: usize) -> Result<Vec<Game>> {
+        let mut st = self.conn.prepare_cached(&format!(
+            "SELECT {GAME_COLS} FROM games g LEFT JOIN players p ON p.id = g.player_id
+             WHERE g.player_id = ?1 AND g.status = 'finished' AND g.deleted_at IS NULL
+             ORDER BY g.ended_at DESC LIMIT ?2"
+        ))?;
+        let rows = st.query_map(params![player_id, limit as i64], game_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Personal bests of a player over valid games: (games, best score,
+    /// most lines, highest level). `games` counts all finished games.
+    pub fn player_summary(&self, player_id: &str) -> Result<PlayerSummary> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*),
+                    MAX(CASE WHEN valid = 1 AND cheated = 0 THEN score END),
+                    MAX(CASE WHEN valid = 1 AND cheated = 0 THEN lines END),
+                    MAX(CASE WHEN valid = 1 AND cheated = 0 THEN end_level END)
+             FROM games WHERE player_id = ?1 AND status = 'finished' AND deleted_at IS NULL",
+            [player_id],
+            |r| {
+                Ok(PlayerSummary {
+                    games: r.get(0)?,
+                    best_score: r.get(1)?,
+                    max_lines: r.get(2)?,
+                    max_level: r.get(3)?,
+                })
+            },
+        )?)
+    }
+
     /// Candidates for a highscore list: finished games with a score whose
     /// end lies in `[from, to)` (open bounds = all time).
     pub fn leaderboard_entries(&self, from: Option<Millis>, to: Option<Millis>) -> Result<Vec<Entry>> {
@@ -631,6 +672,22 @@ mod tests {
         }
         assert_eq!(s.player_best(&a.id, "g2").unwrap(), Some(100));
         assert_eq!(s.player_best(&a.id, "none").unwrap(), Some(300));
+    }
+
+    #[test]
+    fn player_games_and_summary() {
+        let mut s = store();
+        let a = s.create_player("Anna", None, 1).unwrap().unwrap();
+        assert_eq!(s.player_summary(&a.id).unwrap(), PlayerSummary::default());
+        for (id, score, at) in [("g1", 100, "2026-12-04T18:10:00Z"), ("g2", 300, "2026-12-04T18:20:00Z")] {
+            let (end, raw) = end_json(id, score, at);
+            s.game_end(&end, &raw, 0).unwrap();
+            s.assign_game(id, &a.id, 0).unwrap();
+        }
+        let ids: Vec<_> = s.player_games(&a.id, 10).unwrap().into_iter().map(|g| g.game_id).collect();
+        assert_eq!(ids, ["g2", "g1"]);
+        let sum = s.player_summary(&a.id).unwrap();
+        assert_eq!((sum.games, sum.best_score), (2, Some(300)));
     }
 
     #[test]

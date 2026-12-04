@@ -75,10 +75,18 @@ The rules are implemented and tested in `hs-core/src/session.rs`.
 6. **Reassigning an assigned game:** only in the settings (PIN).
 
 Screen priority when events overlap: picker/keyboard (prompt, check-in,
-claim) > game over > live > home. The prompt replaces any open picker. A
+claim) > game over > live > replay > player page > home. The prompt replaces any open picker. A
 started game switches to live unless a picker is open (late check-in).
 
-Timeouts in the UI: the picker closes after 60 s without a touch (the
+Replay (phase 5): the core decodes the NGF file once (`replay.rs`), derives
+the position from the wall clock and pushes a frame only when the shown
+frame changes, at most `ui.live_hz` times per second. Tapping a list row
+opens the player page (`UiCmd::OpenGame`); a game without player opens
+its replay directly; an unclaimed game in LETZTE SPIELE opens the claim
+picker instead.
+
+Timeouts in the UI: player page and a paused replay close after 60 s
+without a touch; the picker closes after 60 s without a touch (the
 prompt instead counts down and is closed by the core), the game-over card
 after 15 s, a tapped list tab stays for three rotation steps.
 

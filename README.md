@@ -50,7 +50,7 @@ Konfiguration: [packaging/config.example.toml](packaging/config.example.toml).
 | 2 | SQLite-Store, Ingest (MQTT, NGF-Upload-Endpoint), Simulator | ✅ |
 | 3 | Slint-Grundgerüst: NES-Theme, Komponenten, Home mit Listen, Live-Ansicht | ✅ |
 | 4 | Check-in/out, neuer Spieler, Live-Screen, Game Over, „Wer hat gespielt?“ | ✅ |
-| 5 | Replay + Spielerseite | |
+| 5 | Replay + Spielerseite | ✅ |
 | 6 | PIN-Menü | |
 | 7 | nestris-ltm 0.8.0: Sync-Endpoints | |
 | 8 | Sync-Worker | |

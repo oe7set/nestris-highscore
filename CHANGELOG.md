@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added (phase 5)
+- NGF board replay (`replay.rs`, `ReplayScreen`): board, SCORE/LINES/
+  LEVEL/NEXT from the recorded frames, PLAY/PAUSE, 1x/2x/4x/8x, scrubber
+  (tap or drag), time. Rendered on the core thread only when the shown
+  frame changes, at most `ui.live_hz` per second. A started game closes
+  the replay. Measured on the station: 7 % CPU at 1x, 9 % at 8x, next to
+  a running capture.
+- Player page (`PlayerScreen`): best score, most lines, highest level,
+  number of games, last 10 games; rows with a recording (`>`) start the
+  replay. Opened by tapping a name in the lists; a game without player
+  opens its replay directly.
+- Player page and replay close after 60 s without a touch (not while a
+  replay plays).
+
 ### Added (phase 4)
 - Player picker (`ui/screens.slint`): 12 players per page (recently active
   first), A-Z / # filter, paging; used for check-in, "WER HAT GESPIELT?"

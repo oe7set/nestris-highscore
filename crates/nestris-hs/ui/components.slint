@@ -14,6 +14,7 @@ export struct ScoreRow {
     own: bool,
     unclaimed: bool,
     claimable: bool,
+    replay: bool,
 }
 
 // The NES box: white outer line, blue inner line, square corners. An
@@ -114,6 +115,7 @@ export component ScoreTable inherits VerticalLayout {
     in property <[ScoreRow]> rows;
     in property <bool> show-rank: true;
     in property <bool> show-when: false;
+    in property <bool> show-replay: false;
     in property <string> empty-text: "NOCH KEINE SPIELE";
     callback row-clicked(ScoreRow);
 
@@ -173,6 +175,11 @@ export component ScoreTable inherits VerticalLayout {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
+
+        if root.show-replay: Text {
+            width: 32px;
+            text: "";
+        }
     }
 
     for row[i] in root.rows: Rectangle {
@@ -228,6 +235,16 @@ export component ScoreTable inherits VerticalLayout {
                 width: 48px;
                 text: row.level;
                 color: fg;
+                font-size: Nes.text;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+
+            // ">" = a replay can be started from this row.
+            if root.show-replay: Text {
+                width: 32px;
+                text: row.replay ? ">" : "";
+                color: Nes.blue;
                 font-size: Nes.text;
                 horizontal-alignment: right;
                 vertical-alignment: center;

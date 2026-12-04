@@ -104,7 +104,6 @@ pub fn playfield(rows: Option<&[String]>, level: i64) -> Rgba {
     img
 }
 
-#[allow(dead_code)] // used by the NGF replay (phase 5)
 /// Same from 200 cells (row-major from the top-left), as in NGF frames.
 pub fn playfield_cells(cells: &[u8; 200], level: i64) -> Rgba {
     let mut img = Rgba::new(10 * BLOCK, 20 * BLOCK);
